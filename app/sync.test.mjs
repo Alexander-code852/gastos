@@ -86,11 +86,16 @@ function crearServidor({ limite = 500 } = {}) {
       return { ignoradas };
     },
   };
-  s.fetch = async (url, { headers, body }) => {
+  s.fetch = async (url, { method = "GET", headers, body }) => {
     const ruta = url.slice(URL_BASE.length);
     s.pedidos.push(ruta);
     await s.antes?.(ruta);
     if (s.caido) throw new TypeError("Failed to fetch");
+    // No functions installed: like in a browser, the preflight's 404 blocks the POST and only a GET without headers can read it.
+    if (ruta.startsWith("/functions/v1/")) {
+      if (method !== "GET" || headers) throw new TypeError("Failed to fetch");
+      return json(404, { code: "NOT_FOUND", message: "Requested function was not found" });
+    }
     assert.equal(headers.apikey, CLAVE);
     const c = JSON.parse(body);
     if (ruta.startsWith("/auth/v1/")) return auth(ruta.slice(9), c);
@@ -500,6 +505,14 @@ test("dirección y clave: normaliza la dirección y rechaza la clave secreta", (
   crearCliente({ url: URL_BASE, clave: jwt("anon") });
   for (const clave of ["sb_secret_abcdefghijklmnopq", jwt("service_role")]) assert.throws(() => crearCliente({ url: URL_BASE, clave }), falla("datos", /secreta/));
   for (const url of ["", "hola", "http://ejemplo.com"]) assert.throws(() => crearCliente({ url, clave: CLAVE }), falla("datos", /dirección/));
+});
+
+test("la función de avisos sin instalar no se confunde con falta de conexión", async () => {
+  const { s, a } = await pareja();
+  await assert.rejects(a.cliente.avisar({ tipo: "prueba" }), falla("servidor", /paso 7/));
+  await assert.rejects(a.cliente.claveAvisos(), falla("servidor", /paso 7/));
+  s.caido = true;
+  await assert.rejects(a.cliente.avisar({ tipo: "prueba" }), falla("red", /conexión/));
 });
 
 test("errores del servidor en español y con su tipo", async () => {

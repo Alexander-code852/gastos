@@ -333,12 +333,33 @@ export function crearCliente({ url, clave, sesion = null, alCambiarSesion = () =
     return r.datos;
   }
 
+  // Supabase answers 404 to the preflight of a missing function, and the browser reports that as a network failure.
+  // A GET without headers has no preflight, so its 404 can be read.
+  async function noInstalada(nombre) {
+    const corte = new AbortController();
+    const reloj = setTimeout(() => corte.abort(), ESPERA_MS);
+    try {
+      return (await fetch(`${base}/functions/v1/${nombre}`, { signal: corte.signal, cache: "no-store" })).status === 404;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(reloj);
+    }
+  }
+
   async function funcion(nombre, cuerpo) {
     exigirSesion();
     if (renovando || ahora() > actual.vence - MARGEN_MS) await renovar();
     exigirSesion();
-    const r = await pedir(`/functions/v1/${nombre}`, cuerpo, actual.access_token);
-    if (r.status === 404) throw new ErrorSync("servidor", "Falta instalar la función de avisos en Supabase. Está en el paso 7 de LEEME.md.");
+    const falta = () => new ErrorSync("servidor", "Falta instalar la función de avisos en Supabase. Está en el paso 7 de LEEME.md.");
+    let r;
+    try {
+      r = await pedir(`/functions/v1/${nombre}`, cuerpo, actual.access_token);
+    } catch (e) {
+      if (await noInstalada(nombre)) throw falta();
+      throw e;
+    }
+    if (r.status === 404) throw falta();
     if (!r.ok) throw typeof r.datos?.error === "string" && !codigoDe(r.datos) ? new ErrorSync("servidor", r.datos.error) : errorDe(r.status, r.datos);
     return r.datos;
   }
