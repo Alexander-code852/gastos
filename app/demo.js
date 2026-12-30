@@ -1,0 +1,59 @@
+// Sample data for ?demo=1, dated around "today". Names and amounts are made up; the totals are the ones in the design mockup.
+// ?demo=viejo gives instead the data of the previous, single-person version, to look at the migration.
+const pad = n => String(n).padStart(2, "0");
+
+export function datosDemo(hoy, cual, pareja = "Sol") {
+  const dia = (d, mes = 0) => { // day d of the month `mes` months away, never after today in the current one
+    const y = hoy.getFullYear(), m = hoy.getMonth() + mes, f = new Date(y, m, Math.min(d, new Date(y, m + 1, 0).getDate(), mes ? 31 : hoy.getDate()));
+    return `${f.getFullYear()}-${pad(f.getMonth() + 1)}-${pad(f.getDate())}`;
+  };
+  const h = hoy.getDate();
+  let n = 0;
+  const g = (de, pago, monto, cat, nota, d, mes = 0, extra = {}) => ({ id: `d${++n}`, ts: 1000 + n, monto, cat, nota, medio: "debito", cuotas: 1, hormiga: false, fecha: dia(d, mes), de, pago, ...(de === "ab" ? { parte: 50 } : {}), ...extra });
+  const visa = { medio: "credito", auto: true, origen: "Visa" }, mp = { medio: "mp", auto: true, origen: "Mercado Pago" };
+
+  if (cual === "viejo") {
+    const viejo = [g("", "", 4800, "cafe", "Café Martínez", h, 0, { hormiga: true }), g("", "", 280000, "hogar", "Alquiler", 5), g("", "", 90000, "ropa", "Zapatillas", 8, -1, { cuotas: 3, medio: "credito" })]
+      .map(({ de, pago, ...x }) => x);
+    return { "gastos.v1": viejo, "gastos.presupuestos": { total: 800000, hormiga: 40000, cat: { cafe: 20000 } }, "gastos.ingresos": [{ id: "i", ts: 1, monto: 900000, concepto: "Sueldo", fecha: dia(1) }],
+      "gastos.fijos": [{ id: "f", nombre: "Spotify", monto: 3900, cat: "suscripciones", medio: "credito", dia: 1, activo: true, ultimoMes: dia(1).slice(0, 7) }] };
+  }
+
+  const gastos = [
+    // shared: 516.000, of which "a" paid 296.400
+    g("ab", "b", 219600, "hogar", "Alquiler, primera parte", 3, 0, { medio: "transferencia" }), g("ab", "a", 60400, "hogar", "Alquiler, segunda parte", 3, 0, { medio: "transferencia" }),
+    g("ab", "a", 93900, "super", "Carrefour", 12, 0, visa), g("ab", "a", 48600, "super", "Coto", h - 1, 0, { ...visa, ts: 9001 }),
+    g("ab", "a", 61300, "servicios", "Edenor y Metrogas", 9), g("ab", "a", 32200, "salidas", "Cine", 14, 0, mp),
+    // only "a": 412.300
+    g("a", "a", 4800, "cafe", "Café Martínez", h, 0, { ...mp, ts: 9002, hormiga: true }), g("a", "a", 168000, "ropa", "Regalo de aniversario", 10, 0, { medio: "credito", privado: true }), g("a", "a", 74500, "transporte", "YPF", 16, 0, visa),
+    g("a", "a", 56000, "salud", "Gimnasio", 4), g("a", "a", 38200, "kiosco", "Kiosco", 18, 0, { hormiga: true, medio: "efectivo" }), g("a", "a", 3900, "suscripciones", "Spotify", 6, 0, visa), g("a", "a", 66900, "comida", "Almuerzos", 20, 0, mp),
+    // only "b": 356.200
+    g("b", "b", 12900, "salud", "Farmacity", h - 1, 0, { ts: 9000 }), g("b", "b", 143300, "ropa", "Ropa", 15, 0, { medio: "credito" }), g("b", "b", 200000, "otros", "Curso", 7),
+    // the month before: a bit more by this day, and even between the two
+    g("a", "a", 470000, "otros", "Varios", 2, -1), g("b", "b", 366200, "otros", "Varios", 3, -1), g("ab", "a", 280000, "hogar", "Alquiler", 3, -1), g("ab", "b", 280000, "super", "Supermercado", 8, -1),
+  ];
+  for (let i = 2; i <= 7; i++) gastos.push(g("a", "a", 300000 + i * 23000 % 90000, "otros", "Varios", 8, -i), g("a", "a", 30000 + i * 7000 % 25000, "cafe", "Cafés", 12, -i, { hormiga: true }),
+    g("b", "b", 280000 + i * 31000 % 80000, "otros", "Varios", 9, -i), g("ab", i === 3 ? "b" : "a", 260000, "hogar", "Alquiler", 3, -i), g("ab", i === 2 ? "a" : "b", 260000, "super", "Supermercado", 10, -i));
+
+  const pend = (id, comercio, monto, hora, origen, medio) => ({ id, texto: `Pagaste $ ${monto} en ${comercio}`, pago: "a", estado: "pendiente", via: "servidor", recibido: hoy.getTime(), leido: true, monto, moneda: "ARS", comercio, fecha: dia(h), hora, medio, origen, cuotas: null, tipo: "consumo" });
+  return {
+    "gastos.v1": gastos,
+    "gastos.hogar": [{ id: "hogar", nombres: { a: "Ale", b: pareja }, division: 50 }, { id: "persona|a", alias: "ale.gastos.mp", foto: "" }, { id: "persona|b", alias: "sol.gastos.mp", foto: "" }],
+    "gastos.limites": [{ id: "a|total", monto: 800000 }, { id: "a|cafe", monto: 20000 }, { id: "a|transporte", monto: 90000 }, { id: "ab|total", monto: 600000 }, { id: "ab|super", monto: 150000 }],
+    "gastos.pendientes": [pend("p1", "Rappi · La Birra Bar", 27400, "21:14", "Mercado Pago", "mp"), pend("p2", "YPF Av. Mitre", 35000, "18:02", "Visa Galicia ···4821", "credito"),
+      { ...pend("p3", "Café Martínez", 4800, "09:36", "Mercado Pago", "mp") },
+      { ...pend("p4", pareja || "Transferencia", 38400, "08:15", "Mercado Pago", "transferencia"), texto: `Recibiste $ 38.400${pareja ? ` de ${pareja}` : ""}`, tipo: "ingreso", cobro: "claro" }],
+    "gastos.reglas": [{ id: "a|spotify", clave: "spotify", nombre: "Spotify", persona: "a", de: "a" }, ...["Coto", "Día", "Carrefour"].map(c => ({ id: `a|${c.toLowerCase()}`, clave: c === "Día" ? "dia" : c.toLowerCase(), nombre: c, persona: "a", de: "ab", parte: 50 }))],
+    "gastos.fijos": [{ id: "f1", nombre: "Alquiler", monto: 280000, cat: "hogar", medio: "transferencia", dia: 3, activo: true, ultimoMes: dia(1).slice(0, 7), de: "ab", pago: "a", parte: 50 },
+      { id: "f2", nombre: "Spotify", monto: 3900, cat: "suscripciones", medio: "credito", dia: 6, activo: true, ultimoMes: dia(1).slice(0, 7), de: "a", pago: "a" }],
+    "gastos.ingresos": [{ id: "i1", ts: 1, monto: 1100000, concepto: "Sueldo", fecha: dia(1), de: "a" }, { id: "i2", ts: 2, monto: 980000, concepto: "Sueldo", fecha: dia(2), de: "b" }, { id: "p:c1", ts: 9003, monto: 45000, concepto: "Juan Pérez", fecha: dia(h - 1), hora: "11:20", origen: "Mercado Pago", de: "a", auto: true }],
+    // settled two and three months ago, so they do not move this month's balance
+    "gastos.pagos": [{ id: "pg1", ts: 1, de: "b", monto: 260000, fecha: dia(27, -2) }, { id: "pg2", ts: 2, de: "a", monto: 260000, fecha: dia(26, -3) }],
+    "gastos.metas": [{ id: "m1", ts: 1, nombre: "Vacaciones en la costa", objetivo: 1800000, fecha: `${hoy.getFullYear() + 1}-07-15` }, { id: "m2", ts: 2, nombre: "Lavarropas", objetivo: 750000 }],
+    "gastos.aportes": [["m1", "a", 300000, 5, -2], ["m1", "b", 250000, 6, -2], ["m1", "a", 180000, 5, -1], ["m1", "b", 200000, 8, -1], ["m2", "b", 220000, 12, -1], ["m2", "a", 110000, 4, 0]]
+      .map(([meta, de, monto, d, mes], i) => ({ id: `ap${i}`, ts: i, meta, de, monto, fecha: dia(d, mes) })),
+    "gastos.ultimaCopia": String(hoy.getTime() - 3 * 864e5),
+    "gastos.instalarCerrado": "1",
+    "gastos.dolares": { ts: Date.now(), data: [{ casa: "bolsa", venta: 1565 }, { casa: "blue", venta: 1590 }, { casa: "oficial", venta: 1510 }, { casa: "tarjeta", venta: 1963 }] },
+  };
+}

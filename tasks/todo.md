@@ -67,3 +67,21 @@
 - [x] **31. Dólares en el panel +** (M: index.html, style.css, app.js).
 - [x] **32. Cierre de mes** (S: index.html, style.css, app.js).
 - [x] **33. Revisión (agente revisor) y publicación.**
+
+## Etapa 9
+- [x] **34. Personas, saldo y migración** (logic.js, pareja.test.mjs).
+- [x] **35. Lector de avisos y Para revisar** (avisos.js, bandeja.js y sus tests).
+- [x] **36. Rediseño de todas las pantallas** (index.html, style.css, app.js, ui.js, comun.js, cargar.js, ajustes.js).
+- [x] **37. Dos teléfonos, con servidor simulado** (sync.js, nube.js, supabase/).
+- [ ] **38. Probar con Supabase real, atajo real y avisos reales.**
+- [ ] **39. Publicación.**
+
+## Etapa 10
+- [x] **40. Privados, según ingresos, metas y alias** (logic.js, sync.js, bandeja.js, etapa10.test.mjs).
+- [x] **41. Pantallas nuevas, ícono, fotos y vista ancha** (metas.js, ajustes.js, cargar.js, app.js, style.css).
+- [x] **42. Avisos al teléfono, con envío simulado** (push.js, sw.js, supabase/functions/avisar).
+- [ ] **43. Probar los avisos en un iPhone con Supabase real.**
+
+## Etapa 11
+- [x] **44. Cobros que se anotan solos** (avisos.js, bandeja.js, app.js, cargar.js, ajustes.js, cobros.test.mjs).
+- [ ] **45. Probar con avisos de cobro reales.**

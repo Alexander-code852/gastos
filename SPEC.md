@@ -42,7 +42,7 @@ HTML, CSS y JavaScript sin dependencias ni compilación. Datos en `localStorage`
 
 ## Comandos
 ```
-Tests:    node --test app/logic.test.mjs
+Tests:    node --test app/*.test.mjs
 Local:    npx -y http-server@14.1.1 app -p 8765 -c-1
 Publicar: git push && git subtree push --prefix app origin gh-pages
 ```
@@ -50,8 +50,19 @@ Publicar: git push && git subtree push --prefix app origin gh-pages
 ## Estructura
 ```
 app/logic.js          lógica pura (sin DOM): cálculos, validación, generación de fijos
-app/logic.test.mjs    tests de logic.js
-app/app.js            interfaz y almacenamiento
+app/app.js            pantallas principales y arranque
+app/ui.js, comun.js   piezas de interfaz; persona, filtro y guardado con avisos
+app/cargar.js         panel +
+app/metas.js          metas en común
+app/push.js           avisos al teléfono
+app/ajustes.js        ajustes, presupuestos, fijos, fuentes, reglas y copia
+app/almacen.js        lectura y escritura en el teléfono
+app/avisos.js         lee avisos y resúmenes (pura)
+app/bandeja.js        Para revisar, reglas y duplicados (pura)
+app/sync.js, nube.js  sincronización opcional entre dos teléfonos
+app/demo.js           datos de muestra de ?demo=1
+app/*.test.mjs        tests
+supabase/             esquema, funciones de entrada y de avisos, y LEEME.md
 app/index.html, style.css, sw.js, manifest.webmanifest, íconos
 ```
 
@@ -130,3 +141,45 @@ export function fijosPendientes(fijos, hoy) { ... }
 - **Dólares:** en el panel +, tocar el signo "$" lo cambia a "US$". Aparecen chips MEP, Blue, Oficial y Tarjeta con la cotización de venta del día (dolarapi.com: público, sin datos del usuario, guardado 1 hora). La cotización se puede corregir a mano, y si no hay conexión se usa la última guardada. Se guarda el monto en pesos (para que todo lo demás siga igual) más `usd`, `cotizacion` y `tipoDolar`. En la lista se ve "US$ 20 a $ 1.565". La copia de seguridad los conserva.
 - **Cierre de mes:** los primeros 7 días de cada mes, arriba en Gastos, una tarjeta con el mes anterior: total y diferencia con el mes previo (flecha y porcentaje), la categoría que más subió y lo que se fue en hormiga. Botón "Ver Meses" y × para cerrarla (no vuelve hasta el mes siguiente). No aparece si el mes anterior no tuvo gastos.
 - **Éxito:** tests de `referenciaRitmo`, `ritmoMes`, `leerDolares`, `cierreMes` y de la copia con dólares; claro y oscuro a 375 px; `VERSION` subida.
+
+## Etapa 9: gastos de a dos (aprobado 2026-12-29)
+- **Personas:** cada gasto tiene dueño (`de`: `a`, `b` o `ab`), quien pagó (`pago`) y, si es compartido, qué porcentaje le toca a `a` (`parte`). El saldo dice quién le debe a quién y cuenta también lo que uno pagó y era solo del otro. "Saldar cuentas" registra un pago. Filtros: Los dos, Yo, Pareja y Compartido; "Yo" es lo propio más la parte de lo compartido.
+- **Migración:** lo que ya estaba queda como de la persona de este teléfono y pagado por ella. Abrir la app no reescribe nada; al primer cambio quedan guardados los datos nuevos, y los anteriores, tal como estaban, en `gastos.antesDePareja`.
+- **Pantallas:** barra Inicio, Gastos, +, Compartido y Meses. Presupuestos, fijos, categorías, reglas, fuentes y copia se abren desde Ajustes (los dos círculos de arriba). Cambia a propósito la navegación de las etapas anteriores.
+- **Para revisar:** los avisos pegados, compartidos, importados o recibidos por el servidor se leen y se resuelven con un toque. Tres respuestas iguales seguidas crean la regla del comercio. Un aviso repetido, rechazado, de ingreso o en dólares sin cotización nunca se anota solo. Los códigos de seguridad se tapan al leerlos.
+- **Dos teléfonos (opcional):** sin servidor todo funciona igual. Con Supabase propio (`supabase/LEEME.md`), cada uno entra con su cuenta y la pareja se une con un código. Gana el último cambio de cada registro.
+- **Copia v5:** agrega dueño, pagos, reglas, pendientes, presupuestos de cada uno y personas. Las v1 a v4 se siguen restaurando.
+- **Claves nuevas:** `gastos.limites`, `gastos.hogar`, `gastos.pagos`, `gastos.reglas`, `gastos.pendientes`, `gastos.sync`, `gastos.yo`, `gastos.nube`. `gastos.presupuestos` queda sin tocar.
+- **Éxito:** tests de `pareja`, `bandeja`, `avisos` y `sync` en verde; claro y oscuro sin desborde a 375 px; copias v1, v2, v3 y v5 restauradas en el navegador; `VERSION` subida.
+- **Falta probar:** un proyecto real de Supabase, un atajo real y avisos reales de bancos.
+- **Fuera de alcance:** conexión directa con bancos o Mercado Pago, más de dos personas.
+
+## Etapa 10: mejoras de a dos (pedido 2026-12-30)
+- **Privados:** un gasto o ingreso propio, pagado por uno mismo, se puede marcar "Solo yo lo veo". No sale del teléfono: no se sincroniza y el servidor lo rechaza si llega. Si antes era visible, se borra del otro teléfono. No aprende reglas y se lleva el aviso del que salió. Consecuencias: "Los dos" puede dar distinto en cada teléfono, y lo privado solo se recupera con una copia de ese teléfono. La copia de la otra persona deja afuera lo privado.
+- **Según ingresos:** tercera forma de dividir, para la pareja o para un gasto. Es el porcentaje de lo que entró a cada uno en el mes del gasto, redondeado y entre 1 y 99. Queda guardado en el gasto (`parte`, con `porIngresos`), y un ingreso cargado después no lo cambia. Si falta el ingreso de uno, avisa y divide a la mitad. Los ingresos privados no cuentan, para que el porcentaje no los delate.
+- **Compartido:** lista del mes con quién pagó y cuánto le toca a cada uno, e historial de pagos que se pueden borrar y deshacer.
+- **Alias:** cada persona guarda alias, CVU o CBU (con control de dígitos). Quien debe lo ve al saldar y lo copia junto con el monto. No hay enlace a Mercado Pago: no se encontró uno documentado.
+- **Metas en común:** nombre, monto, fecha opcional y aportes de cada uno. No son gastos ni cambian el saldo. Borrar una meta borra sus aportes, con Deshacer.
+- **Avisos al teléfono:** Web Push con claves propias. Se piden solo desde Ajustes. Avisa lo compartido y los presupuestos compartidos; un presupuesto personal nunca avisa a la pareja. El aviso de Para revisar le llega a quien pagó, sin monto. Cargas viejas, gastos fijos y la primera subida no avisan.
+- **Personas:** nombre y foto (cuadrada de 160 px, guardada en el teléfono y sincronizada). El nombre reemplaza a "Pareja" en toda la app.
+- **Pantallas anchas:** desde 760 px, barra lateral; desde 1000 px, barra con nombres y dos columnas. En el teléfono no cambia. Arriba, junto a los círculos, un engranaje abre Ajustes.
+- **Ícono:** dos círculos que se superponen (azul, violeta y verde agua), en 192, 512 y 180, con el dibujo dentro del 80 % central.
+- **Copia v6:** agrega privados, metas, aportes, alias y fotos. Las v1 a v5 se siguen restaurando.
+- **Claves nuevas:** `gastos.metas` y `gastos.aportes`.
+- **Éxito:** tests en verde; cada mejora probada en el navegador, con dos teléfonos contra un servidor simulado; sin desborde entre 320 y 1600 px; `VERSION` subida.
+- **Falta probar:** un envío real por Apple o Google, un proyecto real de Supabase y un iPhone.
+
+## Etapa 11: cobros que se anotan solos (pedido 2026-12-30)
+- **Qué hace:** la plata que entra, detectada al pegar o compartir un aviso, importar un resumen o por el atajo, queda directo como ingreso de quien la recibió, con fecha, concepto (quién la mandó, "Sueldo" o el motivo) y el rayito. No pasa por Mío, Compartido o De la pareja.
+- **Se corrige fácil:** aviso con Deshacer, que lo manda a Para revisar (no lo pierde ni lo anota otra vez). "Se anotaron solos", en Para revisar, muestra lo último, con una × para borrar.
+- **Pregunta en vez de anotar:**
+  - si el remitente parece la pareja (nombre o alias) o el monto está a menos del 5 % de lo que debe: "Es para saldar" registra un pago entre los dos;
+  - si parece plata propia (nombre propio, entre cuentas propias, rescate, plazo fijo): se descarta, o se elige "No anotar más los de…", que queda en Reglas;
+  - préstamos, dólares, sin monto, con dos montos, solicitudes, promociones, y "tu pago" o "tu transferencia" acreditados a otro;
+  - si puede estar repetido con otro cobro, un ingreso cargado a mano o un pago entre los dos.
+- **Reintegros y devoluciones:** igual que antes, no son ingreso.
+- **Resúmenes:** un crédito cuyo texto no dice qué es va a revisar, porque puede ser una devolución.
+- **En Fuentes:** "Anotar solos los cobros" (encendido) y "Que los vea solo yo" (apagado: son visibles como cualquier ingreso). Las dos opciones son de cada teléfono. Los privados no cuentan en la división por ingresos, y el porcentaje guardado en cada gasto no cambia.
+- **Datos:** `auto`, `origen` y `hora` en ingresos; `cobro` y `solo` en pendientes; reglas con `tipo: "ingreso"` y `de: "no"`. La copia sigue en versión 6. El servidor no necesita distinguir el tipo: solo cambió el texto del aviso al teléfono.
+- **Éxito:** tests de `cobros` en verde; cada caso probado en el navegador; `VERSION` subida.
+- **Falta probar:** avisos de cobro reales, un atajo real y un Supabase real.

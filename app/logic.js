@@ -15,13 +15,14 @@ export const CAT = {};
 
 // Validates the saved category list: renames, hidden flags and custom ones are kept; a default can never go missing,
 // and "otros" stays visible and last because it is where unknown categories land.
+const sello = r => Number.isFinite(r.actualizado) ? { actualizado: r.actualizado } : {}; // last change, used to sync two phones
 export function leerCategorias(raw) {
   const out = [], seen = new Set();
   for (const c of Array.isArray(raw) ? raw : []) {
     const label = typeof c?.label === "string" ? c.label.trim().slice(0, 24) : "";
     if (typeof c?.id !== "string" || !/^[a-z0-9-]{1,40}$/.test(c.id) || !label || seen.has(c.id)) continue;
     seen.add(c.id);
-    out.push({ id: c.id, label, h: !!c.h, oculta: c.id !== "otros" && !!c.oculta });
+    out.push({ id: c.id, label, h: !!c.h, oculta: c.id !== "otros" && !!c.oculta, ...sello(c) });
   }
   for (const [id, label, h] of DEFAULT_CATS) if (!seen.has(id)) out.push({ id, label, h, oculta: false });
   const i = out.findIndex(c => c.id === "otros");
@@ -72,11 +73,13 @@ export function movimientosDelMes(gastos, y, m) {
     const n = g.cuotas > 1 ? g.cuotas : 1;
     const k = (y - gy) * 12 + (m + 1 - gm);
     if (k < 0 || k >= n) continue;
+    const entero = n > 1 ? parteCuota(g.monto, n, k) : g.monto;
     out.push({
       ...g,
       fecha: n > 1 ? `${y}-${pad(m + 1)}-${pad(Math.min(gd, last))}` : g.fecha,
-      monto: n > 1 ? parteCuota(g.monto, n, k) : g.monto,
+      monto: g.para ? parteDe(entero, g, g.para) : entero,
       cuota: n > 1 ? k + 1 : 0,
+      ...(g.para ? { entero } : {}),
     });
   }
   return out;
@@ -127,12 +130,21 @@ export function leerBackup(obj) {
       ts: Number.isFinite(g.ts) ? g.ts : Date.now(),
     };
     if (typeof g.fijoId === "string" && g.fijoId) out.fijoId = g.fijoId;
+    Object.assign(out, leerReparto(g));
+    if (puedeSerPrivado(g)) out.privado = true;
+    if (g.auto === true) out.auto = true;
+    for (const k of ["origen", "hora"]) if (typeof g[k] === "string" && g[k]) out[k] = g[k].slice(0, 40);
     if (positivo(g.usd) && positivo(g.cotizacion) && CASAS_DOLAR.some(([k]) => k === g.tipoDolar)) Object.assign(out, { usd: g.usd, cotizacion: g.cotizacion, tipoDolar: g.tipoDolar });
     return out;
   });
 
   let presupuestos = null;
-  if (obj?.presupuestos && typeof obj.presupuestos === "object") {
+  let limites = null;
+  if (Array.isArray(obj?.presupuestos)) limites = obj.presupuestos.filter(l => {
+    const [quien, clave] = String(l?.id).split("|");
+    return ["a", "b", "ab"].includes(quien) && (clave === "total" || clave === "hormiga" || conocida(clave)) && positivo(l.monto);
+  }).map(l => ({ id: l.id, monto: l.monto }));
+  else if (obj?.presupuestos && typeof obj.presupuestos === "object") {
     const p = obj.presupuestos;
     presupuestos = { cat: {} };
     if (positivo(p.total)) presupuestos.total = p.total;
@@ -154,6 +166,7 @@ export function leerBackup(obj) {
         dia: f.dia,
         activo: f.activo !== false,
         ultimoMes: f.ultimoMes,
+        ...leerReparto(f),
       };
     });
   }
@@ -167,10 +180,40 @@ export function leerBackup(obj) {
         concepto: String(x.concepto ?? "").slice(0, 40) || "Ingreso",
         fecha: x.fecha,
         ts: Number.isFinite(x.ts) ? x.ts : Date.now(),
+        ...(x.auto === true ? { auto: true } : {}), ...Object.fromEntries(["origen", "hora"].filter(k => typeof x[k] === "string" && x[k]).map(k => [k, x[k].slice(0, 40)])),
+        ...(esPersona(x.de) ? { de: x.de, ...(x.privado === true ? { privado: true } : {}) } : {}),
       };
     });
   }
-  return { gastos, presupuestos, fijos, ingresos, categorias };
+  // v5 backups add the couple: budgets per person, rules, inbox and settlements.
+  return { gastos, presupuestos, fijos, ingresos, categorias, ...(obj?.version >= 5 ? { pareja: leerPareja(obj, limites) } : {}) };
+}
+
+const esPersona = p => p === "a" || p === "b";
+const porcentaje = v => typeof v === "number" && v >= 0 && v <= 100;
+const leerReparto = g => ({
+  ...(["a", "b", "ab"].includes(g.de) ? { de: g.de } : {}),
+  ...(esPersona(g.pago) ? { pago: g.pago } : {}),
+  ...(g.de === "ab" && porcentaje(g.parte) ? { parte: g.parte } : {}),
+  ...(g.de === "ab" && g.porIngresos === true ? { porIngresos: true } : {}),
+});
+// Only what one person bought and paid for themselves: anything that touches the shared account has to be visible to both.
+const puedeSerPrivado = g => g.privado === true && esPersona(g.de) && g.pago === g.de;
+
+function leerPareja(obj, limites) {
+  const lista = k => Array.isArray(obj[k]) ? obj[k].filter(x => typeof x?.id === "string" && x.id) : [];
+  const h = lista("ajustes").find(x => x.id === "hogar");
+  return {
+    yo: esPersona(obj.yo) ? obj.yo : "a",
+    presupuestos: limites ?? [],
+    pagos: lista("pagos").filter(p => esPersona(p.de) && positivo(p.monto) && /^\d{4}-\d{2}-\d{2}$/.test(p.fecha ?? "")),
+    reglas: lista("reglas").filter(r => (["a", "b", "ab"].includes(r.de) || (r.tipo === "ingreso" && r.de === "no")) && esPersona(r.persona) && typeof r.clave === "string" && r.clave),
+    pendientes: lista("pendientes").filter(p => esPersona(p.pago) && ["pendiente", "anotado", "descartado"].includes(p.estado)),
+    metas: lista("metas").filter(m => positivo(m.objetivo)).map(m => ({ ...m, nombre: String(m.nombre ?? "").slice(0, 40) || "Meta" })),
+    aportes: lista("aportes").filter(x => esPersona(x.de) && positivo(x.monto) && typeof x.meta === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x.fecha ?? "")),
+    ajustes: [...(h ? [{ id: "hogar", ...leerHogar(h), ...sello(h) }] : []),
+      ...lista("ajustes").filter(x => x.id === "persona|a" || x.id === "persona|b").map(x => ({ id: x.id, ...leerPersona(x), ...sello(x) }))],
+  };
 }
 
 // null when there is no limit. "cerca" covers 80% up to exactly 100%.
@@ -225,7 +268,7 @@ export function fijosPendientes(fijos, hoy = new Date()) {
       if (t === cur && dia > hoy.getDate()) break;
       ultimoMes = mesKey(y, m);
       gastos.push({ id: `${f.id}:${ultimoMes}`, fijoId: f.id, monto: f.monto, cat: f.cat, medio: f.medio, cuotas: 1,
-        nota: f.nombre, fecha: `${ultimoMes}-${pad(dia)}`, hormiga: false, ts: hoy.getTime() });
+        nota: f.nombre, fecha: `${ultimoMes}-${pad(dia)}`, hormiga: false, ts: hoy.getTime(), ...leerReparto(f) });
     }
     return ultimoMes === f.ultimoMes ? f : { ...f, ultimoMes };
   });
@@ -282,14 +325,14 @@ const csvCell = v => {
 };
 
 // Semicolon-separated with decimal comma, which is what Excel in Spanish expects.
-export function aCSV(gastos, ingresos = []) {
+export function aCSV(gastos, ingresos = [], quien = null) {
   const coma = n => String(n).replace(".", ",");
   const filas = [
     ...gastos.map(g => [g.fecha, "Gasto", coma(g.monto), CAT[g.cat]?.label ?? g.cat, MEDIO[g.medio] ?? g.medio,
-      String(g.cuotas || 1), g.hormiga ? "Sí" : "No", g.nota || ""]),
-    ...ingresos.map(x => [x.fecha, "Ingreso", coma(x.monto), "", "", "", "", x.concepto || ""]),
+      String(g.cuotas || 1), g.hormiga ? "Sí" : "No", g.nota || "", ...(quien ? [quien(g.de) + (g.privado ? " (privado)" : ""), quien(g.pago), g.de === "ab" ? `${g.parte ?? 50}/${100 - (g.parte ?? 50)}` : ""] : [])]),
+    ...ingresos.map(x => [x.fecha, "Ingreso", coma(x.monto), "", "", "", "", x.concepto || "", ...(quien ? [quien(x.de) + (x.privado ? " (privado)" : ""), "", ""] : [])]),
   ].sort((a, b) => a[0].localeCompare(b[0]));
-  const rows = [["Fecha", "Tipo", "Monto", "Categoría", "Medio de pago", "Cuotas", "Hormiga", "Nota"], ...filas];
+  const rows = [["Fecha", "Tipo", "Monto", "Categoría", "Medio de pago", "Cuotas", "Hormiga", "Nota", ...(quien ? ["De quién", "Pagó", "División"] : [])], ...filas];
   return "﻿" + rows.map(r => r.map(csvCell).join(";")).join("\r\n");
 }
 
@@ -351,7 +394,7 @@ export function repetirIngresos(ingresos, y, m, ts = Date.now()) {
   const ultimo = new Date(y, m + 1, 0).getDate();
   return ingresos.filter(x => x.fecha.startsWith(desde)).sort((a, b) => b.fecha.localeCompare(a.fecha))
     .map(x => ({ id: crypto.randomUUID(), monto: x.monto, concepto: x.concepto,
-      fecha: `${mesKey(y, m)}-${pad(Math.min(Number(x.fecha.slice(8)), ultimo))}`, ts }));
+      fecha: `${mesKey(y, m)}-${pad(Math.min(Number(x.fecha.slice(8)), ultimo))}`, ts, ...(x.privado ? { privado: true } : {}) }));
 }
 
 // The new-expense keypad has a + key: "1500+800" is 2300. Each part follows parseMonto; a trailing + is still being typed.
@@ -495,4 +538,179 @@ export function cierreMes(gastos, y, m) {
   const [prev] = serieMensual(gastos, y, m - 1, 1);
   const sube = compararCategorias(gastos, y, m).reduce((a, r) => r.delta > 0 && (!a || r.delta > a.delta) ? { cat: r.cat, delta: r.delta } : a, null);
   return { total: s.total, anterior: prev.total, pct: prev.total ? Math.round((s.total - prev.total) / prev.total * 100) : null, hormiga: s.hormiga, sube };
+}
+
+/* ---------- De a dos ---------- */
+// The two people are fixed places in the household: "a" created it, "b" joined. Each phone knows which one it is ("yo").
+// An expense belongs to one person or to both ("ab"), was paid by one, and when shared `parte` is the percentage of "a".
+
+export const otraPersona = p => p === "a" ? "b" : "a";
+
+export function leerHogar(raw) {
+  const n = p => typeof raw?.nombres?.[p] === "string" ? raw.nombres[p].trim().slice(0, 20) : "";
+  return { nombres: { a: n("a"), b: n("b") }, division: porcentaje(raw?.division) ? raw.division : 50, ...(raw?.porIngresos === true ? { porIngresos: true } : {}) };
+}
+
+// What each one tells about themselves: where to send them money, and a small picture.
+export const leerPersona = raw => ({
+  alias: typeof raw?.alias === "string" ? raw.alias.trim().slice(0, 22) : "",
+  foto: typeof raw?.foto === "string" && raw.foto.length < 40000 && /^data:image\/(?:jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/.test(raw.foto) ? raw.foto : "",
+});
+
+// An alias (6 to 20 letters, numbers, dots or hyphens) or a CBU/CVU, whose check digits catch a mistyped number. null when it is neither.
+export function leerAlias(texto) {
+  const t = String(texto ?? "").trim(), n = t.replace(/[\s-]/g, "");
+  if (/^\d{22}$/.test(n)) {
+    const control = (s, pesos) => (10 - [...s].reduce((a, c, i) => a + c * pesos[i % pesos.length], 0) % 10) % 10;
+    return control(n.slice(0, 7), [7, 1, 3, 9]) === +n[7] && control(n.slice(8, 21), [3, 9, 7, 1]) === +n[21] ? { tipo: n.startsWith("000") ? "CVU" : "CBU", valor: n } : null;
+  }
+  return /^[a-z0-9.-]{6,20}$/i.test(t) && /[a-z]/i.test(t) ? { tipo: "alias", valor: t } : null;
+}
+
+// The split that matches what each one earned in a month, as the percentage of "a". Private income stays out on both phones:
+// a percentage the other person can see must never let them work out an income they cannot. parte is null when somebody's is missing.
+export function parteIngresos(ingresos, y, m) {
+  const k = mesKey(y, m), de = p => sumar(ingresos.filter(x => x.de === p && !x.privado && x.fecha.startsWith(k)), x => x.monto), a = de("a"), b = de("b");
+  return { a, b, parte: a > 0 && b > 0 ? Math.min(99, Math.max(1, Math.round(a / (a + b) * 100))) : null };
+}
+
+// Savings goals. Contributions are neither spending nor part of what one owes the other.
+export function resumenMeta(meta, aportes, hoy = new Date()) {
+  const suyos = aportes.filter(x => x.meta === meta.id), de = p => sumar(suyos.filter(x => x.de === p), x => x.monto), a = de("a"), b = de("b");
+  const juntado = round2(a + b), falta = Math.max(0, round2(meta.objetivo - juntado)), out = { a, b, juntado, falta, pct: Math.min(100, Math.floor(juntado / meta.objetivo * 100)), lista: suyos };
+  if (!meta.fecha || !falta) return out;
+  const [y, m] = meta.fecha.split("-").map(Number);
+  if (meta.fecha < `${mesKey(hoy.getFullYear(), hoy.getMonth())}-${pad(hoy.getDate())}`) return { ...out, vencida: true };
+  const meses = Math.max(1, y * 12 + m - 1 - (hoy.getFullYear() * 12 + hoy.getMonth()));
+  return { ...out, meses, porMes: Math.ceil(falta / meses) };
+}
+
+// Everything saved before the app was for two belongs to this phone's person, who also paid for it.
+// Only fills what is missing; a complete record comes back as the same object.
+export function completar(g, yo) {
+  const de = ["a", "b", "ab"].includes(g.de) ? g.de : yo;
+  const pago = esPersona(g.pago) ? g.pago : de === "ab" ? yo : de;
+  const parte = de === "ab" ? (porcentaje(g.parte) ? g.parte : 50) : undefined;
+  const sobra = [g.privado && !(de !== "ab" && pago === de) && "privado", g.porIngresos && de !== "ab" && "porIngresos"].filter(Boolean);
+  if (g.de === de && g.pago === pago && g.parte === parte && !sobra.length) return g;
+  const out = { ...g, de, pago };
+  for (const k of sobra) delete out[k];
+  if (parte == null) delete out.parte; else out.parte = parte;
+  return out;
+}
+
+// What an amount costs each person. "b" takes the remainder, so the two parts always add up to the cent.
+export function parteDe(monto, g, p) {
+  if (g.de !== "ab") return g.de === p ? monto : 0;
+  const c = Math.round(monto * 100), a = Math.round(c * (g.parte ?? 50) / 100);
+  return (p === "a" ? a : c - a) / 100;
+}
+
+// The expenses one filter shows. For a person, `para` makes movimientosDelMes count only their part of the shared ones.
+export function vista(gastos, quien) {
+  if (quien === "todos") return gastos;
+  if (quien === "ab") return gastos.filter(g => g.de === "ab");
+  return gastos.filter(g => parteDe(g.monto, g, quien) > 0).map(g => ({ ...g, para: quien }));
+}
+
+// Fixed expenses under the same filter, each with the part that counts.
+export const vistaFijos = (fijos, quien) => vista(fijos, quien).map(f => f.para ? { ...f, monto: parteDe(f.monto, f, f.para) } : f);
+
+const sumar = (movs, f) => round2(movs.reduce((s, g) => s + f(g), 0));
+
+export function resumenHogar(movs) {
+  const de = q => sumar(movs.filter(g => g.de === q), g => g.monto);
+  return { a: de("a"), b: de("b"), ab: de("ab"), total: sumar(movs, g => g.monto) };
+}
+
+export function resumenCompartido(gastos, y, m) {
+  const movs = movimientosDelMes(vista(gastos, "ab"), y, m);
+  const pago = p => sumar(movs.filter(g => g.pago === p), g => g.monto);
+  const toca = p => sumar(movs, g => parteDe(g.monto, g, p));
+  return { movs, total: sumar(movs, g => g.monto), pago: { a: pago("a"), b: pago("b") }, toca: { a: toca("a"), b: toca("b") } };
+}
+
+// What the payer put in for the other one: positive when "b" owes it to "a".
+const adelanto = g => g.pago === "a" ? parteDe(g.monto, g, "b") : -parteDe(g.monto, g, "a");
+
+// Who owes whom through the end of month m. neto > 0: "b" owes "a". Installments count as each one falls due.
+// The four parts explain the figure: this month's shared, this month's paid for the other one, earlier months, and payments of this month.
+export function saldo(gastos, pagos, y, m) {
+  const t = y * 12 + m, mes = mesKey(y, m);
+  let compartido = 0, ajeno = 0, anterior = 0, pagado = 0;
+  for (const g of gastos) {
+    if (g.de === g.pago) continue;
+    const [gy, gm] = g.fecha.split("-").map(Number), t0 = gy * 12 + gm - 1, n = g.cuotas > 1 ? g.cuotas : 1;
+    for (let k = 0; k < n && t0 + k <= t; k++) {
+      const v = adelanto({ ...g, monto: n > 1 ? parteCuota(g.monto, n, k) : g.monto });
+      if (t0 + k < t) anterior += v; else if (g.de === "ab") compartido += v; else ajeno += v;
+    }
+  }
+  for (const p of pagos) {
+    const k = p.fecha.slice(0, 7), v = p.de === "b" ? -p.monto : p.monto;
+    if (k < mes) anterior += v; else if (k === mes) pagado += v;
+  }
+  return { neto: round2(compartido + ajeno + anterior + pagado), compartido: round2(compartido), ajeno: round2(ajeno), anterior: round2(anterior), pagado: round2(pagado) };
+}
+
+// The payment that brings the balance to zero, or null when nobody owes anything.
+export function pagoParaSaldar(neto) {
+  return Math.abs(neto) < 0.01 ? null : { de: neto > 0 ? "b" : "a", monto: Math.abs(neto) };
+}
+
+// Spending against the previous month: up to the same day while the month runs, whole months once it ended.
+export function variacionMes(gastos, y, m, hoy = new Date()) {
+  const actual = y === hoy.getFullYear() && m === hoy.getMonth(), prev = new Date(y, m - 1, 1);
+  const hasta = (yy, mm) => {
+    const fin = `${mesKey(yy, mm)}-${pad(actual ? hoy.getDate() : 31)}`;
+    return sumar(movimientosDelMes(gastos, yy, mm).filter(g => g.fecha <= fin), g => g.monto);
+  };
+  const antes = hasta(prev.getFullYear(), prev.getMonth());
+  return antes ? { pct: Math.round((hasta(y, m) - antes) / antes * 100), actual } : null;
+}
+
+// Budgets are one record per limit, "<quien>|<total, hormiga or category>", so two phones can change different ones at once.
+export function migrarPresupuestos(p, yo) {
+  const filas = [["total", p?.total], ["hormiga", p?.hormiga], ...Object.entries(p?.cat ?? {})];
+  return filas.filter(([, v]) => positivo(v)).map(([k, monto]) => ({ id: `${yo}|${k}`, monto }));
+}
+export function limitesDe(lista, quien) {
+  const out = { cat: {} };
+  for (const l of lista) {
+    const [q, clave] = l.id.split("|");
+    if (q !== quien) continue;
+    if (clave === "total" || clave === "hormiga") out[clave] = l.monto; else out.cat[clave] = l.monto;
+  }
+  return out;
+}
+export function ponerLimite(lista, quien, clave, monto) {
+  const id = `${quien}|${clave}`, resto = lista.filter(l => l.id !== id);
+  return monto == null ? resto : [...resto, { ...lista.find(l => l.id === id), id, monto }];
+}
+
+// The phone that joins was "a" on its own and becomes "b": the same data seen from the other place.
+export function intercambiarPersonas(col) {
+  const inv = q => q === "a" ? "b" : q === "b" ? "a" : q;
+  const reg = r => {
+    const out = { ...r };
+    for (const k of ["de", "pago", "persona"]) if (k in out) out[k] = inv(out[k]);
+    if (typeof out.parte === "number") out.parte = 100 - out.parte;
+    return out;
+  };
+  const conId = r => { const [q, ...resto] = r.id.split("|"); return { ...reg(r), id: [inv(q), ...resto].join("|") }; };
+  const out = {};
+  for (const [tabla, lista] of Object.entries(col)) {
+    out[tabla] = tabla === "presupuestos" || tabla === "reglas" ? lista.map(conId)
+      : tabla === "ajustes" ? lista.map(h => h.id.startsWith("persona|") ? { ...h, id: `persona|${inv(h.id.slice(8))}` } : h.id === "hogar" ? { ...h, nombres: { a: h.nombres.b, b: h.nombres.a }, division: 100 - h.division } : h)
+      : lista.map(reg);
+  }
+  return out;
+}
+
+// Fixed expenses that are due, ready to save. Both phones generate the same id with the same date as last change,
+// so an edit or a deletion made on either phone always wins over a copy generated later.
+// parteDelMes(y, m) gives the split by income of each month, for the ones divided that way.
+export function fijosParaAnotar(fijos, gastos, borrados = {}, hoy = new Date(), parteDelMes = () => null) {
+  const r = fijosPendientes(fijos, hoy), ids = new Set(gastos.map(g => g.id));
+  return { fijos: r.fijos, gastos: r.gastos.filter(g => !ids.has(g.id) && !(g.id in borrados)).map(g => ({ ...g, ...(g.porIngresos ? { parte: parteDelMes(Number(g.fecha.slice(0, 4)), g.fecha.slice(5, 7) - 1) ?? 50 } : {}), actualizado: Date.parse(`${g.fecha}T12:00:00Z`) })) };
 }
