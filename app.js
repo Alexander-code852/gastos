@@ -610,5 +610,9 @@ if (demo) {
   else if (o.panel === "meta") $("pagina").querySelector(".metas-g .line")?.click();
 } else {
   navigator.storage?.persist?.();
+  // iOS ignores user-scalable=no in Safari; these block pinch and ctrl+wheel zoom; touch-action handles double-tap everywhere.
+  for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
+  document.addEventListener("touchmove", e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  document.addEventListener("wheel", e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 }
