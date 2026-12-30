@@ -464,3 +464,23 @@ tr:last-child > * { border-bottom: 0; } th:first-child { text-align: left; white
 }
 @media (min-width: 760px) { #tabs button.solo-ancho { display: block; } }
 @media (min-width: 1000px) { #tabs button.solo-ancho { display: flex; } }
+
+.avanzado { font-size: 13px; color: var(--mu); }
+.avanzado summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; cursor: pointer; }
+.avanzado[open] { display: grid; gap: 12px; }
+
+/* Entrance: the two circles meet, the shared part lights up, then the app shows. Skipped with reduced motion. */
+#entrada { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  #entrada { position: fixed; inset: 0; z-index: 100; background: var(--bg); display: grid; place-content: center; justify-items: center; gap: 4px; pointer-events: none; animation: entSale .35s 1.2s ease both; }
+  #entrada svg { display: block; overflow: visible; }
+  #entrada b { font-size: 19px; font-weight: 700; letter-spacing: -.03em; color: var(--tx); animation: entNombre .5s .65s var(--ease, ease) both; }
+  .ent-i { fill: var(--yo); animation: entIzq .7s cubic-bezier(.2, .8, .2, 1) both; }
+  .ent-d { fill: var(--pa); animation: entDer .7s cubic-bezier(.2, .8, .2, 1) both; }
+  .ent-m { fill: var(--co); transform-origin: 256px 256px; animation: entMedio .45s .5s cubic-bezier(.3, 1.5, .5, 1) both; }
+  @keyframes entIzq { from { transform: translateX(-150px); opacity: 0; } }
+  @keyframes entDer { from { transform: translateX(150px); opacity: 0; } }
+  @keyframes entMedio { from { transform: scale(0); opacity: 0; } }
+  @keyframes entNombre { from { opacity: 0; transform: translateY(8px); } }
+  @keyframes entSale { to { opacity: 0; visibility: hidden; } }
+}

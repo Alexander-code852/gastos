@@ -18,6 +18,13 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<!-- Entrance animation: plain CSS, so it never waits for the app's code and never blocks it. -->
+<div id="entrada" aria-hidden="true">
+  <svg viewBox="0 0 512 512" width="150" height="150"><defs><clipPath id="entCorte"><circle cx="322" cy="256" r="124"/></clipPath></defs>
+    <circle class="ent-i" cx="190" cy="256" r="124"/><circle class="ent-d" cx="322" cy="256" r="124"/>
+    <g class="ent-m"><circle cx="190" cy="256" r="124" clip-path="url(#entCorte)"/></g></svg>
+  <b>Gastos de a dos</b>
+</div>
 <!-- Each page is drawn by app.js into #pagina; only the search box is fixed, so typing never loses focus. -->
 <header class="hd" id="cabecera"></header>
 <main class="wrap">

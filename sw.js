@@ -1,5 +1,5 @@
 // Bump VERSION on every deploy so phones pick up the new files.
-const VERSION = "gastos-v26";
+const VERSION = "gastos-v27";
 const FILES = ["./", "index.html", "style.css", "app.js", "ui.js", "comun.js", "almacen.js", "cargar.js", "ajustes.js", "metas.js", "nube.js", "push.js",
   "logic.js", "bandeja.js", "avisos.js", "sync.js", "demo.js", "manifest.webmanifest",
   "icon-192.png", "icon-512.png", "apple-touch-icon.png",
