@@ -1,19 +1,29 @@
 import { CAT, MEDIO, resumen, resumenHogar, resumenCompartido, movimientosDelMes, pagoParaSaldar, variacionMes, limitesDe, porDia, estadoPresupuesto, serieMensual, compararCategorias, escalaY,
-  frecuentes, buscar, leerIPC, aPesosDe, repetirIngresos, gastoPorDia, cuotasPendientes, referenciaRitmo, ritmoMes, gastoVariable, cierreMes, parseMonto } from "./logic.js";
+  frecuentes, buscar, leerIPC, aPesosDe, repetirIngresos, gastoPorDia, cuotasPendientes, referenciaRitmo, ritmoMes, gastoVariable, parseMonto } from "./logic.js";
 import { S, ahora, hogar, persona, guardar, cuandoGuarda, pref, guardarPref, leer, demo, cobros } from "./almacen.js";
-import { $, el, svg, icono, ic, fmt, pesos, inputFmt, usd, cap, mes, mesAnio, mesCorto, hoyIso, fechaCorta, fechaLarga, say, cerrar, panel, hoja, hojaAbierta, refrescarHoja, opciones, calm } from "./ui.js";
+import { $, el, svg, icono, ic, fmt, pesos, inputFmt, usd, cap, mes, mesAnio, mesCorto, hoyIso, iso, fechaCorta, fechaLarga, say, cerrar, panel, hoja, hojaAbierta, refrescarHoja, opciones, calm } from "./ui.js";
 import { V, esMesActual, yo, pareja, quien, cls, nombre, nombrePareja, tuPareja, deParejaTxt, av, etiqueta, miParte, filtro, gastosVista, movs, fijosVista, saldoHoy, montoVista, aFavor, fraseSaldo, etiquetaCat,
-  cotizacion, medida, guardarGasto, decir, borrarDe, aplicarFijos, sinIngresos, sinAviso, divisionPara, alEditar, fila, filaIngreso, grande, seccion } from "./comun.js";
+  cotizacion, medida, guardarGasto, decir, borrarDe, aplicarFijos, sinIngresos, sinAviso, divisionPara, alEditar, fila, filaIngreso, grande, seccion, conTarjeta } from "./comun.js";
 import { leerPendiente, nuevoPendiente, repartir, reglaPara, nuevaRegla, costumbre, categoriaDe, gastoDePendiente, VECES_PARA_REGLA, motivoCobro, ingresoDePendiente, reglaIgnorar } from "./bandeja.js";
 import * as cargar from "./cargar.js";
 import * as aj from "./ajustes.js";
 import * as nube from "./nube.js";
 import { paginaMetas, tarjetaMetas } from "./metas.js";
+import { paginaTarjetas, listaVence, hojaTarjeta, hojaPagar, loQueVence } from "./tarjetas.js";
+import { paginaViajes, tarjetaViaje, hojaViaje } from "./viajes.js";
+import * as charla from "./comentarios.js";
+import { paginaResumen, tarjetaCierre, seccionHallazgos, recienCerro, verAnterior, devolverMes } from "./resumen.js";
+import * as cuenta from "./cuenta.js";
+import * as respaldo from "./respaldo.js";
+import * as copia from "./copia.js";
+import * as bloqueo from "./bloqueo.js";
+import { leerEnlace, leerDicho, esDicho } from "./calculos.js";
 
 const IPC_URL = "https://api.argentinadatos.com/v1/finanzas/indices/inflacion";
 // page: [tab that stays lit, where "back" goes, has the month's name on top]
 const RUTAS = { inicio: ["inicio", null, true], gastos: ["gastos", null, true], revisar: ["gastos", "gastos", false], compartido: ["compartido", null, true], meses: ["meses", null, true],
-  presupuestos: ["presupuestos", "ajustes", true], metas: ["metas", "ajustes", false], fijos: ["ajustes", "ajustes", false], ajustes: ["ajustes", "inicio", false], fuentes: ["ajustes", "ajustes", false] };
+  presupuestos: ["presupuestos", "ajustes", true], metas: ["metas", "ajustes", false], fijos: ["ajustes", "ajustes", false], ajustes: ["ajustes", "inicio", false], fuentes: ["ajustes", "ajustes", false],
+  tarjetas: ["ajustes", "ajustes", false], viajes: ["ajustes", "ajustes", false], resumen: ["meses", "meses", true] };
 const cols = aj.cols, pc = matchMedia("(min-width: 1000px)"); // two columns and a side bar with names; same number as style.css
 pc.addEventListener("change", () => render());
 let ruta = "inicio", vistaGastos = "lista", origen = null;
@@ -27,6 +37,7 @@ addEventListener("hashchange", () => navegar(location.hash.slice(1).split("&")[0
 function navegar(r) {
   if (!RUTAS[r]) r = "inicio";
   // "back" returns to the main screen you came from; from one inner page to another, to its usual parent
+  if (ruta === "resumen" && r !== ruta) devolverMes();
   origen = RUTAS[r][1] && !RUTAS[ruta][1] ? ruta : RUTAS[r][1];
   ruta = r;
   if (r !== "gastos") $("buscar").value = "";
@@ -46,7 +57,7 @@ function cabecera() {
   const [, atras, conMes] = RUTAS[ruta], h = hogar();
   const saludo = !esMesActual() ? "Los dos" : h.nombres[yo()] ? `Hola, ${h.nombres[yo()]}` : "Hola";
   const titulo = { inicio: { todos: saludo, yo: "Lo mío", pareja: `Lo de ${tuPareja()}`, ab: "Lo compartido" }[V.filtro], gastos: "Gastos", revisar: "Para revisar", compartido: "Compartido", meses: "Meses",
-    presupuestos: "Presupuestos", fijos: "Gastos fijos", metas: "Metas en común", ajustes: "Ajustes", fuentes: "Fuentes" }[ruta];
+    presupuestos: "Presupuestos", fijos: "Gastos fijos", metas: "Metas en común", ajustes: "Ajustes", fuentes: "Fuentes", tarjetas: "Tarjetas", viajes: "Viajes y eventos", resumen: "El mes de a dos" }[ruta];
   const arriba = conMes ? el("button", "mes", { onclick: elegirMes, "aria-label": `${mesAnio(V.y, V.m)}. Cambiar de mes` }, mesAnio(V.y, V.m), icono("abajo")) : ruta === "revisar" ? el("span", "lbl", "Avisos detectados") : null;
   const base = miParte(h.division);
   const der = ruta === "revisar" ? el("button", "btn soft", { onclick: () => ir("fuentes") }, "Fuentes")
@@ -118,10 +129,10 @@ function rapidos() {
 
 function paginaInicio() {
   const ms = movs(), r = resumen(ms, V.y, V.m, ahora()), ultimos = [...ms].sort(orden).slice(0, 6);
-  return cols([avisoArriba(), cierreDelMes(), principal(ms, r), tarjetaSaldo(), tarjetaPendientes()], [
+  return cols([avisoArriba(), tarjetaCierre(ir, render), principal(ms, r), tarjetaSaldo(), tarjetaPendientes(), charla.tarjetaComentarios(), ...(esMesActual() ? [tarjetaViaje(), ...listaVence()] : [])], [
     seccion(V.filtro === "yo" ? "Mis últimos gastos" : "Últimos gastos", ultimos.length ? "Ver todos" : null, ultimos.length ? () => { vistaGastos = "lista"; ir("gastos"); } : null),
     el("div", "list", ...(ultimos.length ? ultimos.map(g => fila(g)) : [el("p", "empty", `No hay gastos en ${mes(V.y, V.m)}. Tocá + para cargar el primero.`)])),
-    ...rapidos(), ...comoViene(ms, r), ...tarjetaMetas(ir)]);
+    ...rapidos(), ...comoViene(ms, r), ...seccionHallazgos(), ...tarjetaMetas(ir)]);
 }
 
 const RITMO = { rapido: ["cerca", "Vas rápido"], justo: ["bien", "Vas al ritmo"], holgado: ["bien", "Vas holgado"] };
@@ -145,19 +156,10 @@ function comoViene(ms, r) {
 function avisoArriba() {
   const dias = aj.diasSinCopia(), banner = (txt, btn, fn, cerrarFn) => el("div", "card banner", el("p", null, txt), el("div", "chips", el("button", "btn", { onclick: fn }, btn), cerrarFn && el("button", "btn soft", { onclick: cerrarFn }, "Ahora no")));
   // One notice at a time. The backup one goes first: an app installed on iPhone starts with no data.
-  if (S.gastos.length && (dias == null || dias >= 14)) return banner(dias == null ? "Todavía no guardaste una copia de tus datos." : `Hace ${dias} días que no guardás una copia.`, "Guardar copia", aj.exportar);
+  const atraso = copia.atrasada();
+  if (atraso) return banner(`Hace ${atraso} días que no se puede hacer la copia automática. ${copia.estado().error ?? ""}`, "Ver qué pasa", respaldo.hojaCopia);
+  if (!copia.activa() && S.gastos.length && (dias == null || dias >= 14)) return banner(dias == null ? "Todavía no guardaste una copia de tus datos." : `Hace ${dias} días que no guardás una copia.`, "Guardar copia", aj.exportar);
   return instalarOculto() ? null : banner("Instalá la app en tu pantalla de inicio.", "Instalar", instalar, () => { guardarPref("gastos.instalarCerrado", "1"); render(); });
-}
-
-// The first week of a month shows how the last one went, until it is closed.
-function cierreDelMes() {
-  const hoy = ahora(), prev = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1), k = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}`;
-  const c = esMesActual() && hoy.getDate() <= 7 && pref("gastos.cierreVisto") !== k ? cierreMes(gastosVista(), prev.getFullYear(), prev.getMonth()) : null;
-  if (!c) return null;
-  const antes = new Date(prev.getFullYear(), prev.getMonth() - 1, 1);
-  return el("section", "card ajusta", el("div", "lbl", `Así cerró ${mes(prev.getFullYear(), prev.getMonth())}`), grande(c.total, "s"),
-    c.pct != null && el("p", "sub", `${c.pct > 0 ? "▲" : c.pct < 0 ? "▼" : "="} ${Math.abs(c.pct)} % contra ${mes(antes.getFullYear(), antes.getMonth())}`), c.sube && el("p", "sub", `Lo que más subió: ${etiquetaCat(c.sube.cat)} (+${pesos(c.sube.delta)})`), el("p", "sub", `En gastos hormiga: ${pesos(c.hormiga)}`),
-    el("div", "chips", { style: { marginTop: "12px" } }, el("button", "btn soft", { onclick: () => { V.y = prev.getFullYear(); V.m = prev.getMonth(); ir("meses"); } }, "Ver en Meses"), el("button", "btn soft", { onclick: () => { guardarPref("gastos.cierreVisto", k); render(); } }, "Cerrar")));
 }
 
 /* ---------- Gastos ---------- */
@@ -248,7 +250,7 @@ function recibir(lista, { callado = false } = {}) {
   const leidos = [];
   for (const p of lista) leidos.push(p.leido ? p : leerPendiente(p, S.gastos, [...S.pendientes, ...leidos], S));
   const antes = S.gastos, r = repartir(leidos, { gastos: S.gastos, reglas: S.reglas, division: divisionPara, cotizacion: cotizacion("tarjeta"), esHormiga: c => !!CAT[c]?.h, cobros: { solos: cobros.solos(), privado: cobros.privados() ? yo() : null, de: sobreCobros } });
-  const ids = new Set(r.pendientes.map(p => p.id)), nuevos = r.gastos.filter(g => !antes.some(x => x.id === g.id)), entro = r.ingresos.filter(x => !S.ingresos.some(i => i.id === x.id));
+  const ids = new Set(r.pendientes.map(p => p.id)), nuevos = r.gastos.filter(g => !antes.some(x => x.id === g.id)).map(conTarjeta), entro = r.ingresos.filter(x => !S.ingresos.some(i => i.id === x.id));
   const privados = new Set(entro.filter(x => x.privado).map(x => x.id)); // their notice goes too, see sinAviso
   if (!guardar({ pendientes: [...S.pendientes.filter(p => !ids.has(p.id)), ...r.pendientes.filter(p => !privados.has(`p:${p.id}`))], ...(nuevos.length ? { gastos: [...antes, ...nuevos] } : {}), ...(entro.length ? { ingresos: [...S.ingresos, ...entro] } : {}) })) return;
   // Undoing sends them to Para revisar: deleting the notice as well would lose it, and leaving it unread would note it again.
@@ -287,7 +289,7 @@ function resolver(p, g) {
 function tocar(p, de, tarjeta) {
   const cat = categoriaDe(S.gastos, p.comercio), g = gastoDePendiente(p, { de, ...divisionPara(p.fecha), cat, hormiga: !!CAT[cat]?.h, cotizacion: cotizacion("tarjeta") });
   if (!g) { cargar.completarAviso(p); return; }
-  salir(tarjeta, () => resolver(p, g));
+  salir(tarjeta, () => resolver(p, conTarjeta(g)));
 }
 function salir(tarjeta, fn) {
   if (tarjeta.classList.contains("sale")) return; // a double tap must not answer twice
@@ -492,6 +494,7 @@ function paginaMeses() {
   const [uy, um] = ipc ? ipc.ultimo.split("-").map(Number) : [], sw = el("input", null, { type: "checkbox", role: "switch", checked: ajuste, onchange: () => { ajuste = sw.checked; guardarPref("gastos.ajuste", ajuste ? "1" : "0"); render(); if (ajuste) cargarIPC(); } });
   const th = (t, scope = "col") => el("th", null, { scope }, t), cuotas = cuotasPendientes(gs, ahora());
   return cols([chips,
+    el("button", "card line", { onclick: () => ir("resumen") }, el("span", "ic auto", icono("duo")), el("span", "grow", el("b", null, `${cap(mes(V.y, V.m))} de a dos`), el("span", null, "Cuánto, quién puso más y qué cambió")), icono("chev")),
     el("div", "dos", el("div", "card", el("span", "lbl", "Promedio por mes"), el("b", "num", llenos.length ? pesos(llenos.reduce((a, s) => a + s.total, 0) / llenos.length) : "—"), el("em", null, llenos.length === 1 ? "en 1 mes" : llenos.length ? `en ${llenos.length} meses` : "Sin gastos")), el("div", "card", el("span", "lbl", "Mes más alto"), el("b", "num", top ? pesos(top.total) : "—"), el("em", null, top ? mesAnio(top.y, top.m) : ""))),
     el("section", "card", el("h2", "lbl", "Gastos por mes"), el("div", "legend", el("span", null, el("i", "key k-hormiga"), "Hormiga"), el("span", null, el("i", "key k-resto"), "Resto"), limite && el("span", null, el("i", "key k-limit"), `Límite ${fmt(limite)}`)), grafico(serie, limite),
       el("details", null, el("summary", null, "Ver como tabla"), el("div", "tabla", el("table", null, el("thead", null, el("tr", null, th("Mes"), th("Total"), th("Hormiga"))), el("tbody", null, ...[...serie].reverse().map(s => el("tr", null, th(mesAnio(s.y, s.m), "row"), el("td", "num", fmt(s.total)), el("td", "num", fmt(s.hormiga)))))))),
@@ -502,7 +505,8 @@ function paginaMeses() {
 }
 
 /* ---------- render ---------- */
-const PAGINAS = { inicio: paginaInicio, gastos: paginaGastos, revisar: paginaRevisar, compartido: paginaCompartido, meses: paginaMeses, presupuestos: aj.paginaPresupuestos, fijos: aj.paginaFijos, metas: paginaMetas, ajustes: aj.paginaAjustes, fuentes: aj.paginaFuentes };
+const PAGINAS = { inicio: paginaInicio, gastos: paginaGastos, revisar: paginaRevisar, compartido: paginaCompartido, meses: paginaMeses, presupuestos: aj.paginaPresupuestos, fijos: aj.paginaFijos, metas: paginaMetas, ajustes: aj.paginaAjustes, fuentes: aj.paginaFuentes,
+  tarjetas: paginaTarjetas, viajes: paginaViajes, resumen: () => paginaResumen(cols, saldar) };
 function render() {
   cabecera();
   const [tab] = RUTAS[ruta], n = pendientesMios().length;
@@ -527,6 +531,9 @@ panel($("hoja"), $("hojaHead"), $("hojaClose"));
 alEditar(id => { if (hojaAbierta()) $("hoja").close(); cargar.editarGasto(id); }, id => { if (hojaAbierta()) $("hoja").close(); cargar.editarIngreso(id); });
 cargar.conectar({ abrirCategorias: aj.hojaCategorias, alResolver: resolver });
 aj.conectar({ ir, render, recibir });
+charla.conectar(() => render());
+cuenta.conectar({ copiarFila: aj.copiarFila, volver: aj.hojaNube, render });
+respaldo.conectar({ render, hojaNube: aj.hojaNube });
 
 /* ---------- install ---------- */
 // Chrome and Android hand over a prompt; Safari on iPhone never does, so there the button explains the Share menu.
@@ -544,9 +551,33 @@ async function instalar() {
 
 /* ---------- start ---------- */
 // Notices that came through the server are read here, only on the phone of the person who paid.
-const leerLlegados = () => recibir(S.pendientes.filter(p => !p.leido && p.estado === "pendiente" && p.pago === yo()), { callado: true });
-navigator.serviceWorker?.addEventListener("message", e => { if (RUTAS[e.data?.ruta]) { ir(e.data.ruta); nube.sincronizarYa(); } }); // a notification was tapped
-nube.alCambiar(() => { if (["compartido", "ajustes", "fuentes"].includes(ruta)) render(); }, () => { render(); leerLlegados(); });
+const leerLlegados = () => {
+  const llegaron = S.pendientes.filter(p => !p.leido && p.estado === "pendiente" && p.pago === yo()), dichos = new Set(anotarDichos(llegaron.filter(p => esDicho(p.texto))));
+  recibir(llegaron.filter(p => !dichos.has(p.id)), { callado: true });
+};
+// What was said to the phone's assistant: noted right away, as it was asked for. Without an amount, or in dollars, it waits in Para revisar.
+function anotarDichos(lista) {
+  const ps = [], gastos = [], entro = [];
+  for (const p of lista) {
+    const d = leerDicho(p.texto, yo(), hogar().nombres);
+    if (!d?.monto || d.usd) continue;
+    const fecha = iso(new Date(p.recibido)), id = `p:${p.id}`;
+    if (d.tipo === "ingreso") entro.push({ id, ts: Date.now(), monto: d.monto, concepto: d.nota || "Ingreso", fecha, de: yo(), auto: true, ...(cobros.privados() ? { privado: true } : {}) });
+    else gastos.push({ id, ...gastoSuelto(d, fecha), ts: Date.now() });
+    ps.push({ ...p, leido: true, estado: "anotado", solo: true, monto: d.monto, moneda: "ARS", comercio: d.nota, fecha, tipo: d.tipo === "ingreso" ? "ingreso" : "consumo", cuotas: null });
+  }
+  if (!ps.length) return [];
+  const ids = new Set(ps.map(p => p.id)), suyos = new Set(ps.map(p => `p:${p.id}`)), sin = l => l.filter(x => !suyos.has(x.id)), privados = new Set(entro.filter(x => x.privado).map(x => x.id));
+  if (!guardar({ gastos: [...sin(S.gastos), ...gastos], ingresos: [...sin(S.ingresos), ...entro], pendientes: [...S.pendientes.filter(p => !ids.has(p.id)), ...ps.filter(p => !privados.has(`p:${p.id}`))] })) return [];
+  const x = gastos[0] ?? entro[0];
+  say(ps.length === 1 ? `Lo que dictaste quedó anotado: ${fmt(x.monto)}, ${x.nota || x.concepto || etiquetaCat(x.cat)}.` : `Se anotaron ${ps.length} movimientos que dictaste.`, "", [["Deshacer", () => {
+    if (guardar({ gastos: sin(S.gastos), ingresos: sin(S.ingresos), pendientes: [...S.pendientes.filter(p => !ids.has(p.id)), ...ps.map(({ solo, ...p }) => ({ ...p, estado: "pendiente" }))] })) say("Deshecho. Quedó en Para revisar.");
+  }]]);
+  return [...ids];
+}
+const gastoSuelto = (d, fecha) => { const cat = categoriaDe(S.gastos, d.nota); return { monto: d.monto, cat, nota: d.nota, medio: "efectivo", cuotas: 1, hormiga: !!CAT[cat]?.h, fecha, de: d.de, pago: yo(), ...(d.de === "ab" ? divisionPara(fecha) : {}) }; };
+navigator.serviceWorker?.addEventListener("message", e => { if (RUTAS[e.data?.ruta]) { if (e.data.ruta === "resumen" && recienCerro()) verAnterior(); ir(e.data.ruta); nube.sincronizarYa(); } }); // a notification was tapped
+nube.alCambiar(() => { if (["compartido", "ajustes", "fuentes"].includes(ruta)) render(); }, () => { render(); leerLlegados(); charla.refrescarHilo(); });
 
 // With two phones, the other one's changes come first, so nothing already deleted there is generated again.
 async function ponerseAlDia() {
@@ -555,19 +586,33 @@ async function ponerseAlDia() {
   const n = aplicarFijos();
   if (n) say((n === 1 ? "Se anotó 1 gasto fijo." : `Se anotaron ${n} gastos fijos.`) + (sinIngresos.length ? ` Falta un ingreso para dividir ${sinIngresos.join(" y ")}: quedó mitad y mitad.` : ""));
   nube.repasarAvisos();
+  if (await copia.siToca()) render();
 }
 
 const [primera, ...extras] = location.hash.slice(1).split("&");
+bloqueo.vigilar(); // before anything is drawn
+if (primera === "resumen" && recienCerro()) verAnterior(); // from the notification of the 1st
 navegar(RUTAS[primera] ? primera : pref("gastos.pantalla", "inicio"));
 if (!RUTAS[primera]) history.replaceState(null, "", `${location.pathname}${location.search}#${ruta}`);
-ponerseAlDia();
+bloqueo.cuandoAbra(ponerseAlDia);
 
 // Text shared from another app (Android) or passed in the address.
 const direccion = new URL(location.href), traido = ["title", "text", "texto"].map(k => direccion.searchParams.get(k)).filter(Boolean).join("\n");
 if (traido && !demo) {
   history.replaceState(null, "", `${location.pathname}#revisar`); // so reloading does not add it twice
   navegar("revisar");
-  recibir([nuevoPendiente(traido, yo(), "pegado", ahora().getTime())]);
+  bloqueo.cuandoAbra(() => recibir([nuevoPendiente(traido, yo(), "pegado", ahora().getTime())]));
+}
+// An expense typed in the address, from a shortcut: fills the + panel in, or saves it when it says guardar=1.
+const enlace = traido ? null : leerEnlace(direccion.searchParams, yo(), hogar().nombres);
+if (enlace && !demo) {
+  history.replaceState(null, "", `${location.pathname}#${ruta}`);
+  bloqueo.cuandoAbra(() => {
+    if (!enlace.guardar || enlace.usd) { cargar.cargarCon(enlace); return; }
+    if (enlace.tipo === "gasto") { guardarGasto(gastoSuelto(enlace, hoyIso()), null, true); return; }
+    const d = guardar({ ingresos: [...S.ingresos, { id: crypto.randomUUID(), ts: Date.now(), monto: enlace.monto, concepto: enlace.nota || "Ingreso", fecha: hoyIso(), de: yo() }] });
+    if (d) say(`Ingreso guardado: ${fmt(enlace.monto)}.`, "", [["Deshacer", d]]);
+  });
 }
 
 let dia = hoyIso();
@@ -579,7 +624,7 @@ document.addEventListener("visibilitychange", () => {
     cargar.refrescarFecha();
     render();
   }
-  ponerseAlDia();
+  bloqueo.cuandoAbra(ponerseAlDia);
 });
 let ajusteAncho = 0;
 addEventListener("resize", () => { clearTimeout(ajusteAncho); ajusteAncho = setTimeout(() => { if (ruta === "meses") render(); }, 150); });
@@ -608,6 +653,10 @@ if (demo) {
   } else if (o.panel === "saldar") saldar();
   else if (o.panel === "personas") aj.hojaPersonas();
   else if (o.panel === "meta") $("pagina").querySelector(".metas-g .line")?.click();
+  else if (o.panel === "tarjeta") hojaTarjeta(S.tarjetas[0].id);
+  else if (o.panel === "viaje") hojaViaje(S.viajes[0].id);
+  else if (o.panel === "hilo") charla.hojaHilo(S.comentarios[0].gasto);
+  else if (o.panel === "pagar") { const v = loQueVence().find(x => x.tipo === "fijo"); if (v) hojaPagar(v); }
 } else {
   navigator.storage?.persist?.();
   // iOS ignores user-scalable=no in Safari; these block pinch and ctrl+wheel zoom; touch-action handles double-tap everywhere.

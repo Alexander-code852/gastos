@@ -20,7 +20,7 @@ Usá un proyecto nuevo, solo para esto.
 3. Tocá **Run**. Si te advierte que hay operaciones destructivas, aceptá: solo reemplaza sus propios permisos y no borra datos.
 4. Abajo tiene que decir `Listo: el esquema quedó instalado.`
 
-Podés volver a ejecutarlo cuando quieras sin perder nada.
+Podés volver a ejecutarlo cuando quieras sin perder nada. **Si tu proyecto es de antes de la versión 28 de la app**, ejecutalo de nuevo: agrega tarjetas, viajes, comentarios, copias y recuperación de contraseña. La versión anterior de la app sigue andando con el esquema nuevo. El orden importa: **primero el esquema y las funciones, después publicar la app**. Con la app nueva y el esquema viejo no se pierde nada, pero lo cargado deja de subir hasta que lo ejecutes.
 
 ## 3. Permitir las cuentas sin mail de confirmación
 
@@ -131,6 +131,48 @@ npx supabase functions deploy avisar --project-ref TU_PROYECTO --no-verify-jwt -
 
 Hasta 100 avisos por día para cada hogar.
 
+## 8. Avisos de vencimientos y resumen del mes (opcional)
+
+Avisa el día antes y el mismo día de cada vencimiento, a quien le toca pagar, y el día 1 que está listo el resumen del mes. Lo hace el servidor, a las 9 y a las 13 de Argentina, sin que nadie abra la app.
+
+1. Tiene que andar el paso 7. Si la función `avisar` es de antes, reemplazá su código por el actual.
+2. En `avisos-programados.sql`, cambiá `TU_PROYECTO` por la primera parte de la dirección de tu proyecto.
+3. Ejecutalo entero en el SQL Editor. Activa `pg_cron` y `pg_net`, que vienen con Supabase, y crea una clave interna que no se muestra.
+
+Para ver si corrió: `select status, start_time from cron.job_run_details order by start_time desc limit 5;`. Para apagarlo: `select cron.unschedule('gastos-avisos');`.
+
+Los avisos de una tarjeta no dicen el monto, y no cuentan los gastos privados, porque el servidor no los tiene.
+
+## 9. Cambiar y recuperar la contraseña
+
+Sin mail de por medio. Creá una función llamada exactamente `cuenta`, con el código de `functions/cuenta/index.ts`, igual que en el paso 6, y **desactivá Verify JWT**. No lleva secretos propios.
+
+```
+npx supabase functions deploy cuenta --project-ref TU_PROYECTO --no-verify-jwt --use-api
+```
+
+- **Código de recuperación:** aparece al crear la cuenta, y se puede crear otro en **Ajustes → Compartir con tu pareja → Contraseña y acceso**. En la base queda solo su huella: si se pierde, no se puede volver a ver.
+- **Con ayuda de la pareja:** desde su teléfono crea un código que sirve una vez durante 30 minutos. Le pide su propia contraseña, y a vos te llega un aviso. Cada uno puede apagar esta ayuda para su cuenta; volver a prenderla pide la contraseña.
+- **Si perdiste un teléfono:** cambiá la contraseña. Cierra las otras sesiones y ese teléfono deja de recibir avisos. Creá también otro token en **Fuentes**: el del atajo no cambia solo.
+
+Hay un límite de intentos por hora, y la respuesta es la misma si el mail no existe.
+
+## 10. Leer la foto de un ticket (opcional, con costo)
+
+La foto la lee Claude, de Anthropic. Hace falta una cuenta con crédito en <https://platform.claude.com>, aparte de cualquier plan de Claude.
+
+1. Creá ahí una clave y, si podés, ponele un límite de gasto mensual.
+2. En Supabase, **Edge Functions → Secrets**, agregá `ANTHROPIC_API_KEY` con esa clave. **No la pegues en la app ni en un chat.**
+3. Creá la función `ticket` con el código de `functions/ticket/index.ts`, sin Verify JWT.
+
+```
+npx supabase functions deploy ticket --project-ref TU_PROYECTO --no-verify-jwt --use-api
+```
+
+Usa Claude Haiku 5.5. Con sus precios de diciembre de 2026 da alrededor de **US$ 0,001 por foto** (una estimación, no una medición). Si no lee bien, el secreto `TICKET_MODELO` permite elegir otro, por ejemplo `claude-sonnet-5-6`, que sale unas 16 veces más. Hay un tope de 30 fotos por día para cada hogar y de 100 para todo el proyecto.
+
+La foto se achica en el teléfono, pasa por la función y no se guarda. Sin la clave, la app dice "Falta configurar la lectura de tickets" y todo lo demás anda igual.
+
 ## Si algo falla
 
 | Qué ves | Qué hacer |
@@ -146,7 +188,7 @@ Hasta 100 avisos por día para cada hogar.
 | El aviso de prueba no llega | Fijate que el teléfono no esté en modo Concentración o No molestar. Si sigue igual, apagá los avisos y activalos de nuevo. |
 | La función responde "El token no es válido" | Creá un token nuevo en Fuentes y cambialo en el atajo. |
 | La función responde 502 | Falta el paso 2, o el proyecto está en pausa. |
-| Olvidaste la contraseña | Borrá la cuenta en **Authentication → Users**, registrate de nuevo y uníte con un código que genere tu pareja. Recuperás tu lugar. |
+| Olvidaste la contraseña | Usá **Me olvidé la contraseña** (paso 9). Si no tenés código ni la ayuda de tu pareja: borrá la cuenta en **Authentication → Users**, registrate de nuevo y uníte con un código que genere tu pareja. Recuperás tu lugar. |
 
 **Los dos crearon un hogar.** En el SQL Editor, ejecutá esto con el mail de quien se tiene que unir, y después usá el código:
 
@@ -161,14 +203,18 @@ Sus gastos siguen en su teléfono.
 
 Alcanza de sobra para dos personas. Eso sí: Supabase **pausa los proyectos gratuitos con poca actividad durante 7 días**. Si usan la app todos los días, no debería pasar.
 
+Por si no la usan una semana, el repositorio trae `.github/workflows/latido.yml`: cada 3 días GitHub le hace una consulta mínima a la base, con la clave pública. Si tu proyecto es otro, cambiá ahí la dirección y la clave. Supabase no promete que con eso alcance, pero cuenta como actividad de la base.
+
+**GitHub apaga las tareas programadas de un repositorio público después de 60 días sin cambios en él.** Avisa por mail. Se vuelve a prender en la pestaña **Actions**, eligiendo "Latido de Supabase" y **Enable workflow**.
+
 Si se pausa, la app sigue andando en cada teléfono, pero no comparte ni recibe avisos. Los avisos que manden los atajos durante la pausa se pierden. Para reactivarlo, entrá a supabase.com, elegí el proyecto y tocá **Resume project**. Tenés hasta un año para hacerlo.
 
-El plan gratuito no es una copia de seguridad: seguí guardando una desde la app.
+El plan gratuito no es una copia de seguridad: activá la copia automática en la app, o guardá una en un archivo cada tanto.
 
 ## Qué se guarda y quién lo ve
 
 Los gastos quedan en tu proyecto de Supabase. Solo pueden leerlos las dos cuentas del hogar, y quien tenga acceso al panel del proyecto.
 
-**Lo que marcás "Solo yo lo veo" nunca llega al servidor.** Queda en ese teléfono y en sus copias de seguridad, así que si perdés el teléfono sin tener una copia, se pierde. Si algo ya se había compartido y después lo marcás privado, se borra del otro teléfono, pero tu pareja pudo haberlo visto antes. Si el gasto entró por el atajo, su aviso pasó por el servidor: al marcarlo privado, ese aviso se vacía. Los avisos de pago que esperan en Para revisar los lee solo quien pagó, aunque quien tenga acceso al panel del proyecto también puede verlos.
+**Lo que marcás "Solo yo lo veo" nunca llega al servidor en forma legible.** Queda en ese teléfono y en sus copias de seguridad. La **copia automática** (Ajustes) sí lo sube, cifrado en el teléfono con una frase que solo sabés vos: ni tu pareja ni quien administra el proyecto la pueden abrir, y si te olvidás la frase, tampoco vos. Sin esa copia ni una en un archivo, si perdés el teléfono, se pierde. Si algo ya se había compartido y después lo marcás privado, se borra del otro teléfono, pero tu pareja pudo haberlo visto antes. Si el gasto entró por el atajo, su aviso pasó por el servidor: al marcarlo privado, ese aviso se vacía. Los avisos de pago que esperan en Para revisar los lee solo quien pagó, aunque quien tenga acceso al panel del proyecto también puede verlos.
 
 Lo que se borra en la app queda vacío en la base, solo con su identificador, para que el otro teléfono también lo borre.

@@ -1,8 +1,14 @@
-# Solo hace falta si desplegás la función por línea de comandos.
+# Solo hace falta si desplegás las funciones por línea de comandos.
 project_id = "gastos"
 
 [functions.entrada]
 verify_jwt = false
 
 [functions.avisar]
+verify_jwt = false
+
+[functions.cuenta]
+verify_jwt = false
+
+[functions.ticket]
 verify_jwt = false

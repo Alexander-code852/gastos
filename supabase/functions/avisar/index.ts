@@ -1,6 +1,6 @@
 // Sends notifications to the phones with standard Web Push: RFC 8291 (encryption), RFC 8292 (VAPID) and RFC 8030 (delivery).
 // Written with the platform's own crypto, so it can be pasted in the Supabase editor and needs no packages.
-// It must be deployed with "Verify JWT" off: it checks by itself either the person's session or the shortcut's x-token.
+// It must be deployed with "Verify JWT" off: it checks by itself the person's session, the shortcut's x-token or the scheduled job's x-cron.
 // It never logs anything: the messages say what somebody spent.
 
 const CORS = {
@@ -136,6 +136,15 @@ Deno.serve(async (req: Request) => {
   } catch { return responder(400, { error: "No se pudo leer el pedido." }); }
 
   try {
+    // The scheduled job: the database knows its password and what is due today, and has already marked it as told.
+    const cron = (req.headers.get("x-cron") ?? "").trim();
+    if (cron) {
+      const avisos: { texto: string; ruta: string; destinos: Destino[] }[] | null = await rpc("avisos_del_dia", { clave: cron });
+      if (!avisos) return responder(403, { error: "La clave del aviso programado no es la correcta." });
+      const r = await Promise.all(avisos.flatMap(({ destinos, ...m }) => destinos.map((d) => mandar(d, texto(JSON.stringify(m)), llaves))));
+      return responder(200, { enviados: r.filter(Boolean).length, telefonos: r.length });
+    }
+
     const token = (req.headers.get("x-token") ?? "").trim();
     const quien = token ? null : await usuarioDe(req.headers.get("authorization") ?? "");
     if (!token && !quien) return responder(401, { error: "Tu sesión venció. Entrá de nuevo." });

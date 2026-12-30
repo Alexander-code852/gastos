@@ -55,6 +55,13 @@ app/ui.js, comun.js   piezas de interfaz; persona, filtro y guardado con avisos
 app/cargar.js         panel +
 app/metas.js          metas en común
 app/push.js           avisos al teléfono
+app/calculos.js       tarjetas, vencimientos, viajes, comentarios, resumen, hallazgos, enlaces y voz (pura)
+app/tarjetas.js, viajes.js, comentarios.js, resumen.js   sus pantallas
+app/cuenta.js         contraseña y recuperación
+app/copia.js, respaldo.js   copia cifrada; sus paneles y los del bloqueo
+app/bloqueo.js        PIN, Face ID o huella
+app/ticket.js         foto del ticket
+app/formulario.js     piezas de los formularios
 app/ajustes.js        ajustes, presupuestos, fijos, fuentes, reglas y copia
 app/almacen.js        lectura y escritura en el teléfono
 app/avisos.js         lee avisos y resúmenes (pura)
@@ -62,7 +69,8 @@ app/bandeja.js        Para revisar, reglas y duplicados (pura)
 app/sync.js, nube.js  sincronización opcional entre dos teléfonos
 app/demo.js           datos de muestra de ?demo=1
 app/*.test.mjs        tests
-supabase/             esquema, funciones de entrada y de avisos, y LEEME.md
+supabase/             esquema, funciones entrada, avisar, cuenta y ticket, avisos programados y LEEME.md
+.github/workflows/    latido: evita que Supabase pause el proyecto
 app/index.html, style.css, sw.js, manifest.webmanifest, íconos
 ```
 
@@ -183,3 +191,22 @@ export function fijosPendientes(fijos, hoy) { ... }
 - **Datos:** `auto`, `origen` y `hora` en ingresos; `cobro` y `solo` en pendientes; reglas con `tipo: "ingreso"` y `de: "no"`. La copia sigue en versión 6. El servidor no necesita distinguir el tipo: solo cambió el texto del aviso al teléfono.
 - **Éxito:** tests de `cobros` en verde; cada caso probado en el navegador; `VERSION` subida.
 - **Falta probar:** avisos de cobro reales, un atajo real y un Supabase real.
+
+## Etapa 12: acceso, vencimientos, tarjetas, viajes y carga por voz (pedido 2026-12-30)
+- **Contraseña:** cambiarla con la sesión abierta; código de recuperación (20 letras y números, en el servidor solo su huella); ayuda de la pareja con un código de un uso y 30 minutos, que se puede apagar. Con límite de intentos y sin revelar si un mail existe. Cambiarla cierra las otras sesiones, anula el código que haya pedido la pareja, olvida los teléfonos que recibían avisos (el que está en uso se vuelve a anotar) y avisa. El token del atajo no cambia: la app lo recuerda. Volver a permitir la ayuda pide la contraseña, y la app muestra cuándo la pareja pidió un código.
+- **Copia automática:** una por día al abrir la app, últimas 5, por persona. Se cifra en el teléfono (AES-GCM, llave derivada con PBKDF2 de una frase). La frase no se guarda. En un teléfono nuevo se pide antes de pisar nada; restaurar solo suma, también lo que fue visible y después se marcó privado; puede traer de vuelta algo privado borrado después de esa copia. Si falla 3 días, avisa en Inicio. Frase olvidada: las copias no se pueden abrir.
+- **Bloqueo:** opcional. PIN de 4 a 8 números, y Face ID o huella si el dispositivo lo ofrece. Al abrir y al volver después de 0, 1, 5 o 30 minutos. Salidas: contraseña de la cuenta si hay sesión; sin cuenta, quitarlo en 24 horas según el reloj del teléfono. Es un freno de acceso, no cifra lo guardado.
+- **Vencimientos:** cada fijo "se debita solo" (como siempre) o "lo pagamos a mano" (`aPagar`, guardado con `activo: false` para que un teléfono con la versión 27 no lo anote solo; pausado queda `aMano`). Los de a mano aparecen en Inicio 10 días antes y se anotan al marcarlos pagados, con el id `fijo:AAAA-MM`, que impide duplicarlos. "Ya lo cargué aparte" los saltea. El servidor avisa el día antes y el mismo día a quien paga.
+- **Tarjetas:** nombre, de quién, cierre y vencimiento. Cada gasto con crédito guarda `tarjeta`; con una sola tarjeta, o si el aviso trae los últimos 4 números, se elige sola. Los gastos anteriores no se tocan: hay un botón para sumarlos. Pagar el resumen no crea otro gasto. No calcula impuestos ni intereses.
+- **Viajes y eventos:** nombre, fechas y presupuesto opcional. Al cargar un gasto se propone solo si la fecha cae adentro. Las compras en cuotas cuentan enteras. Borrarlo no borra gastos.
+- **Comentarios:** hasta 300 letras, solo en gastos compartidos. Marca de "nuevo" en la fila y aviso al otro. Se van con el gasto.
+- **El mes de a dos:** pantalla con total, quién puso más, saldo, qué subió y bajó, hormiga y metas. Los mismos números en los dos teléfonos: lo privado queda afuera. Tarjeta en Inicio los primeros 7 días y aviso el día 1. Reemplaza el cierre de mes de la etapa 8.
+- **Hallazgos ("Para mirar"):** hasta 3 frases calculadas. Necesitan dos meses anteriores con datos y, en el mes en curso, estar en el día 10 o después. Dicen qué, cuánto y contra qué, nunca por qué. No cuentan fijos ni cuotas.
+- **Metas en dólares:** `moneda: "USD"`. Un aporte en pesos se convierte a la cotización elegida y queda fijo. Nunca se suman con las de pesos.
+- **Enlace y voz:** `?monto=&nota=&de=&tipo=`, `?anotar=4800 en café`, `&guardar=1` y `?nuevo=gasto|ingreso`. En iPhone los enlaces abren Safari, con otros datos, así que Siri manda "Anotar: …" a la función `entrada` y se anota al abrir la app. Lo que no se entiende queda en Para revisar.
+- **Atajo para la pareja:** se pega el enlace de iCloud en Fuentes y el otro lo instala. Solo se aceptan enlaces de icloud.com/shortcuts.
+- **Foto del ticket:** la app la achica, la función `ticket` la lee con Claude y completa el panel +. Nunca se guarda sola, ni la foto. 30 por día por hogar y 100 en total por proyecto.
+- **Latido:** tarea de GitHub cada 3 días para que el plan gratuito de Supabase no se pause.
+- **Datos:** claves nuevas `gastos.tarjetas`, `gastos.viajes` y `gastos.comentarios`; copia en versión 7 (las 1 a 6 se siguen restaurando).
+- **Éxito:** tests en verde; cada mejora probada en el navegador, en claro y oscuro, sin desborde entre 320 y 1280 px; permisos de la base en PGlite; recorrido contra el servidor real con cuentas de prueba; `VERSION` subida.
+- **Falta probar:** un iPhone (Face ID, atajos y Siri), la lectura de un ticket real (falta la clave) y un aviso programado que llegue a un teléfono.

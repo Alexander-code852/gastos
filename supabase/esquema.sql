@@ -1,8 +1,8 @@
 -- Esquema de Gastos para dos personas. Pegalo entero en el SQL Editor de Supabase y tocá "Run".
 -- Se puede volver a ejecutar cuando quieras: no borra datos.
 --
--- public:  lo único que se ve desde internet (once tablas de solo lectura para el hogar, y las funciones).
--- privado: hogares, miembros, códigos, tokens y teléfonos que reciben avisos. La API no expone este esquema.
+-- public:  lo único que se ve desde internet (catorce tablas de solo lectura para el hogar, y las funciones).
+-- privado: hogares, miembros, códigos, tokens, teléfonos que reciben avisos y copias cifradas. La API no expone este esquema.
 -- Los gastos marcados "solo yo lo veo" no se guardan acá: la app no los manda, y si llegara uno se rechaza.
 -- Toda escritura pasa por una función; nadie tiene permiso directo de insertar, cambiar ni borrar.
 
@@ -69,6 +69,50 @@ create table if not exists privado.avisados (
   primary key (hogar_id, clave)
 );
 
+-- Ways back into an account without a mail: a long code the person keeps, and a short-lived one their partner asks for. Only hashes.
+create table if not exists privado.cuentas (
+  usuario uuid primary key references auth.users (id) on delete cascade,
+  codigo bytea,
+  codigo_creado timestamptz,
+  ayuda bytea,
+  ayuda_vence timestamptz,
+  ayuda_pedida timestamptz,
+  permite_ayuda boolean not null default true
+);
+
+-- Attempts to guess a code or a password. The key is a hash, and it is written the same for mails that do not exist.
+create table if not exists privado.pruebas (
+  clave bytea not null,
+  momento timestamptz not null default now()
+);
+create index if not exists pruebas_clave on privado.pruebas (clave, momento);
+
+-- Backups encrypted on the phone. Nothing here can open them.
+create table if not exists privado.copias (
+  id uuid primary key default gen_random_uuid(),
+  usuario uuid not null references auth.users (id) on delete cascade,
+  creada timestamptz not null default clock_timestamp(),
+  datos text not null
+);
+create index if not exists copias_usuario on privado.copias (usuario, creada);
+
+create table if not exists privado.tickets (
+  hogar_id uuid primary key references privado.hogares (id) on delete cascade,
+  dia date not null,
+  usados int not null
+);
+
+-- Address and password that the scheduled job uses to call the "avisar" function. Filled in by avisos-programados.sql.
+create table if not exists privado.interno (
+  clave text primary key,
+  valor text not null
+);
+
+alter table privado.cuentas enable row level security;
+alter table privado.pruebas enable row level security;
+alter table privado.copias enable row level security;
+alter table privado.tickets enable row level security;
+alter table privado.interno enable row level security;
 alter table privado.suscripciones enable row level security;
 alter table privado.avisados enable row level security;
 alter table privado.hogares enable row level security;
@@ -82,7 +126,7 @@ revoke all on all tables in schema privado from public, anon, authenticated;
 
 create or replace function privado.tablas() returns text[]
 language sql immutable set search_path = '' as $$
-  select array['gastos','ingresos','presupuestos','fijos','reglas','pendientes','pagos','categorias','ajustes','metas','aportes']
+  select array['gastos','ingresos','presupuestos','fijos','reglas','pendientes','pagos','categorias','ajustes','metas','aportes','tarjetas','viajes','comentarios']
 $$;
 
 create or replace function privado.mi_hogar_id() returns uuid
@@ -411,7 +455,8 @@ begin
   if mio is null then return jsonb_build_object('error', 'sin_permiso'); end if;
 
   delete from privado.avisados v where v.momento < now() - interval '60 days';
-  if (select count(*) from privado.avisados v where v.usuario = yo and v.momento > now() - interval '1 day') >= 100 then
+  -- Asking for the partner's code is never silent, so it does not count for the limit; it is told once per code.
+  if tipo is distinct from 'ayuda' and (select count(*) from privado.avisados v where v.usuario = yo and v.momento > now() - interval '1 day') >= 100 then
     return jsonb_build_object('nada', true);
   end if;
 
@@ -442,6 +487,26 @@ begin
     unica := 'revisar|' || gen_random_uuid();
     texto := 'Llegó un aviso de pago o de cobro. Tocá para verlo.';
     ruta := 'revisar';
+  elsif tipo = 'comentario' then
+    -- Only what I wrote, on an expense that is still shared.
+    select c.datos into g from public.comentarios c where c.hogar_id = mio and c.id = pedido ->> 'id' and not c.borrado;
+    if g is null or g ->> 'de' is distinct from lugar then return jsonb_build_object('nada', true); end if;
+    select coalesce(nullif(btrim(left(x.datos ->> 'nota', 30)), ''), 'un gasto') into cosa from public.gastos x
+      where x.hogar_id = mio and x.id = g ->> 'gasto' and not x.borrado and x.datos ->> 'de' = 'ab';
+    if cosa is null then return jsonb_build_object('nada', true); end if;
+    unica := 'comentario|' || (pedido ->> 'id');
+    texto := nombre || ' comentó en ' || cosa || ': ' || left(btrim(coalesce(g ->> 'texto', '')), 100);
+  elsif tipo = 'ayuda' then
+    -- The person whose account can be opened with a code always gets to know.
+    if not exists (select 1 from privado.cuentas k where k.usuario = destino and k.ayuda_vence > now()) then return jsonb_build_object('nada', true); end if;
+    select 'ayuda|' || extract(epoch from k.ayuda_vence) into unica from privado.cuentas k where k.usuario = destino;
+    texto := nombre || ' pidió un código para cambiar la contraseña de tu cuenta. Si no lo hablaron, apagá esa opción en Ajustes.';
+    ruta := 'ajustes';
+  elsif tipo = 'cambio' then
+    destino := yo;
+    unica := 'cambio|' || gen_random_uuid();
+    texto := 'Se cambió la contraseña de tu cuenta.';
+    ruta := 'ajustes';
   elsif tipo = 'prueba' then
     destino := yo;
     unica := 'prueba|' || gen_random_uuid();
@@ -463,18 +528,282 @@ language sql security definer set search_path = '' as $$
   delete from privado.suscripciones s where s.endpoint = $1
 $$;
 
+-- ---------- Volver a entrar sin mail ----------
+
+-- Up to 32 characters out of 32 (no 0, O, 1 or I): 5 bits each.
+create or replace function privado.al_azar(largo int) returns text
+language plpgsql volatile set search_path = '' as $$
+declare
+  letras constant text := '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  azar bytea := sha256(uuid_send(gen_random_uuid()) || uuid_send(gen_random_uuid()) || uuid_send(gen_random_uuid()));
+  salida text := '';
+begin
+  for i in 0 .. largo - 1 loop salida := salida || substr(letras, get_byte(azar, i) % 32 + 1, 1); end loop;
+  return salida;
+end $$;
+
+-- "ABCDEFGH" as "ABCD-EFGH".
+create or replace function privado.de_a_cuatro(codigo text) returns text
+language sql immutable set search_path = '' as $$
+  select rtrim(regexp_replace(codigo, '(.{4})', '\1-', 'g'), '-')
+$$;
+
+-- True when there is still room to try. Every call counts, and calls for the same key wait for each other.
+create or replace function privado.puede_probar(que text) returns boolean
+language plpgsql volatile set search_path = '' as $$
+declare
+  k bytea := privado.hash(que);
+begin
+  perform pg_advisory_xact_lock(hashtextextended(encode(k, 'hex'), 0));
+  delete from privado.pruebas p where p.momento < now() - interval '1 day';
+  if (select count(*) from privado.pruebas p where p.clave = k and p.momento > now() - interval '1 hour') >= 10 then return false; end if;
+  insert into privado.pruebas (clave) values (k);
+  return true;
+end $$;
+
+create or replace function public.mi_cuenta() returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('ayuda', coalesce((select k.permite_ayuda from privado.cuentas k where k.usuario = auth.uid()), true),
+    'codigo', (select floor(extract(epoch from k.codigo_creado) * 1000)::bigint from privado.cuentas k where k.usuario = auth.uid() and k.codigo is not null),
+    'pedida', (select floor(extract(epoch from k.ayuda_pedida) * 1000)::bigint from privado.cuentas k where k.usuario = auth.uid() and k.ayuda_pedida > now() - interval '30 days'))
+$$;
+
+create or replace function public.permitir_ayuda(si boolean) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'sin_sesion' using errcode = '42501'; end if;
+  -- Turning it on opens a way in, so it goes through "cuenta", which asks for the password.
+  if si is distinct from false then return jsonb_build_object('error', 'falta_clave'); end if;
+  insert into privado.cuentas as k (usuario, permite_ayuda) values (auth.uid(), false)
+    on conflict (usuario) do update set permite_ayuda = false, ayuda = null, ayuda_vence = null;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- The rest of this section is only for the "cuenta" function, which checks the password first.
+create or replace function public.puede_probar_clave(quien uuid) returns boolean
+language sql volatile security definer set search_path = '' as $$
+  select privado.puede_probar('clave|' || quien::text)
+$$;
+
+create or replace function public.encender_ayuda(quien uuid) returns jsonb
+language sql volatile security definer set search_path = '' as $$
+  update privado.cuentas k set permite_ayuda = true where k.usuario = quien;
+  select jsonb_build_object('ok', true)
+$$;
+
+-- After a new password: a code the partner had asked for stops working, and a lost phone stops getting notifications.
+create or replace function public.cerrar_ayuda(quien uuid) returns jsonb
+language sql volatile security definer set search_path = '' as $$
+  update privado.cuentas k set ayuda = null, ayuda_vence = null where k.usuario = quien;
+  select jsonb_build_object('ok', true)
+$$;
+create or replace function public.olvidar_telefonos(quien uuid) returns jsonb
+language sql volatile security definer set search_path = '' as $$
+  delete from privado.suscripciones s where s.usuario = quien;
+  select jsonb_build_object('ok', true)
+$$;
+
+-- 20 characters are 100 bits: it cannot be guessed, so a plain hash is enough.
+create or replace function public.crear_recuperacion(quien uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  nuevo text := privado.al_azar(20);
+begin
+  insert into privado.cuentas as k (usuario, codigo, codigo_creado) values (quien, privado.hash(nuevo), now())
+    on conflict (usuario) do update set codigo = excluded.codigo, codigo_creado = excluded.codigo_creado, ayuda = null, ayuda_vence = null;
+  return jsonb_build_object('codigo', privado.de_a_cuatro(nuevo));
+end $$;
+
+-- A code for the other person of the home, asked by the one who is still inside. 60 bits, half an hour, one use.
+create or replace function public.crear_ayuda(quien uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  otro uuid;
+  nuevo text := privado.al_azar(12);
+  hasta timestamptz := now() + interval '30 minutes';
+begin
+  select o.usuario into otro from privado.miembros m join privado.miembros o on o.hogar_id = m.hogar_id and o.usuario <> m.usuario where m.usuario = quien;
+  if otro is null then return jsonb_build_object('error', 'sin_pareja'); end if;
+  if not coalesce((select k.permite_ayuda from privado.cuentas k where k.usuario = otro), true) then return jsonb_build_object('error', 'ayuda_apagada'); end if;
+  insert into privado.cuentas as k (usuario, ayuda, ayuda_vence, ayuda_pedida) values (otro, privado.hash(nuevo), hasta, now())
+    on conflict (usuario) do update set ayuda = excluded.ayuda, ayuda_vence = excluded.ayuda_vence, ayuda_pedida = excluded.ayuda_pedida;
+  return jsonb_build_object('codigo', privado.de_a_cuatro(nuevo), 'vence', floor(extract(epoch from hasta) * 1000)::bigint);
+end $$;
+
+-- The answer is the same for a mail with no account and for a wrong code.
+create or replace function public.probar_recuperacion(mail text, codigo text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  limpio bytea := privado.hash(regexp_replace(upper(left(coalesce(codigo, ''), 80)), '[^A-Z0-9]', '', 'g'));
+  correo text := lower(btrim(left(coalesce(mail, ''), 320)));
+  dueno uuid;
+begin
+  -- The right code always works: only failures count, so nobody can lock another person out by failing on purpose.
+  select k.usuario into dueno from privado.cuentas k join auth.users u on u.id = k.usuario
+    where lower(u.email) = correo and (k.codigo = limpio or (k.ayuda = limpio and k.ayuda_vence > now() and k.permite_ayuda));
+  if dueno is null then
+    if not privado.puede_probar('mail|' || correo) then return jsonb_build_object('error', 'demasiados_intentos'); end if;
+    return jsonb_build_object('error', 'no_coincide');
+  end if;
+  return jsonb_build_object('usuario', dueno);
+end $$;
+
+-- ---------- Copias cifradas ----------
+
+create or replace function public.guardar_copia(datos text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  yo uuid := auth.uid();
+  cuando timestamptz;
+  nueva uuid;
+begin
+  if privado.mi_hogar_id() is null then return jsonb_build_object('error', 'sin_hogar'); end if;
+  if length(coalesce(datos, '')) not between 50 and 4000000 or left(datos, 7) <> '{"v":1,' then return jsonb_build_object('error', 'copia_invalida'); end if;
+  insert into privado.copias as c (usuario, datos) values (yo, $1) returning c.creada, c.id into cuando, nueva;
+  delete from privado.copias c where c.usuario = yo and c.id not in
+    (select r.id from privado.copias r where r.usuario = yo order by r.creada desc limit 5);
+  return jsonb_build_object('id', nueva, 'creada', floor(extract(epoch from cuando) * 1000)::bigint);
+end $$;
+
+create or replace function public.mis_copias() returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'creada', floor(extract(epoch from c.creada) * 1000)::bigint) order by c.creada desc), '[]'::jsonb)
+  from privado.copias c where c.usuario = auth.uid()
+$$;
+
+create or replace function public.bajar_copia(cual uuid) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('datos', (select c.datos from privado.copias c where c.usuario = auth.uid() and c.id = cual))
+$$;
+
+create or replace function public.borrar_copias(salvo uuid default null) returns jsonb
+language sql security definer set search_path = '' as $$
+  delete from privado.copias c where c.usuario = auth.uid() and c.id is distinct from salvo;
+  select jsonb_build_object('ok', true)
+$$;
+
+-- ---------- Fotos de tickets ----------
+
+-- Only for the "ticket" function, which already checked who is asking. Each photo costs money, so there is a daily limit per home.
+create or replace function public.usar_ticket(quien uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  mio uuid;
+  hoy date := (now() at time zone 'America/Argentina/Buenos_Aires')::date;
+  van int;
+begin
+  select m.hogar_id into mio from privado.miembros m where m.usuario = quien;
+  if mio is null then return jsonb_build_object('error', 'sin_hogar'); end if;
+  -- And one for the whole project, in case somebody makes accounts just to spend.
+  if (select coalesce(sum(k.usados), 0) from privado.tickets k where k.dia = hoy) >= 100 then return jsonb_build_object('error', 'limite_diario'); end if;
+  insert into privado.tickets as k (hogar_id, dia, usados) values (mio, hoy, 1)
+    on conflict (hogar_id) do update set dia = hoy, usados = case when k.dia = hoy then k.usados + 1 else 1 end
+    where k.dia <> hoy or k.usados < 30
+    returning k.usados into van;
+  if van is null then return jsonb_build_object('error', 'limite_diario'); end if;
+  return jsonb_build_object('quedan', 30 - van);
+end $$;
+
+-- ---------- Avisos programados ----------
+
+-- What people save is free-form JSON, and a single odd value must never stop everybody's reminders: these return null instead of failing.
+create or replace function privado.dia_valido(texto text) returns int
+language sql immutable set search_path = '' as $$
+  select case when texto ~ '^[0-9]{1,2}$' then case when texto::int between 1 and 31 then texto::int end end
+$$;
+create or replace function privado.plata(valor jsonb) returns text
+language sql immutable set search_path = '' as $$
+  select case when jsonb_typeof(valor) = 'number' then case when (valor #>> '{}')::numeric between 1 and 1e13
+    then '$ ' || replace(to_char(round((valor #>> '{}')::numeric), 'FM999,999,999,999,990'), ',', '.') end end
+$$;
+
+-- What a person has to pay by hand on that day and is not marked as paid. Day 31 is the last one in shorter months.
+create or replace function privado.vencen(dia date) returns table (hogar_id uuid, persona text, nombre text, monto text)
+language sql stable set search_path = '' as $$
+  with d as (select to_char(dia, 'YYYY-MM') as mes, extract(day from dia)::int as n, extract(month from dia + 1) <> extract(month from dia) as ultimo)
+  select f.hogar_id, f.datos ->> 'pago', coalesce(nullif(btrim(left(f.datos ->> 'nombre', 30)), ''), 'un gasto fijo'), privado.plata(f.datos -> 'monto')
+  from public.fijos f, d
+  where not f.borrado and f.datos -> 'aPagar' = 'true'::jsonb
+    and (privado.dia_valido(f.datos ->> 'dia') = d.n or (d.ultimo and privado.dia_valido(f.datos ->> 'dia') > d.n))
+    and coalesce(f.datos ->> 'ultimoMes', '') < d.mes and not coalesce(f.datos -> 'saltados' ? d.mes, false)
+    and not exists (select 1 from public.gastos g where g.hogar_id = f.hogar_id and g.id = f.id || ':' || d.mes and not g.borrado)
+  union all
+  select t.hogar_id, t.datos ->> 'de', coalesce(nullif(btrim(left(t.datos ->> 'nombre', 30)), ''), 'la tarjeta'), null
+  from public.tarjetas t, d
+  where not t.borrado
+    and (privado.dia_valido(t.datos ->> 'vence') = d.n or (d.ultimo and privado.dia_valido(t.datos ->> 'vence') > d.n))
+    and not coalesce(t.datos -> 'pagados' ? d.mes, false)
+    and exists (select 1 from public.gastos g where g.hogar_id = t.hogar_id and not g.borrado and g.datos ->> 'tarjeta' = t.id)
+$$;
+
+-- Everything to tell on a given day, already marked as told: running it again the same day sends nothing twice.
+-- Only for phones that receive notifications, so turning them on later the same day still works.
+create or replace function privado.avisos_de(hoy date) returns jsonb
+language plpgsql volatile set search_path = '' as $$
+declare
+  meses constant text[] := array['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+  previo text := to_char(hoy - 1, 'YYYY-MM');
+  a record;
+  salida jsonb := '[]'::jsonb;
+begin
+  delete from privado.avisados v where v.momento < now() - interval '60 days';
+  for a in
+    with todo as (
+      select v.hogar_id, v.persona, 1 as orden, 'vence|' || (hoy + n) || '|' || n as clave, 'inicio' as ruta,
+        case when count(*) = 1 then (case n when 0 then 'Hoy vence ' else 'Mañana vence ' end) || min(v.nombre) || coalesce(': ' || min(v.monto), '')
+          else (case n when 0 then 'Hoy vencen ' else 'Mañana vencen ' end) || array_to_string((array_agg(v.nombre order by v.nombre))[1:3], ', ')
+            || case when count(*) > 3 then ' y ' || (count(*) - 3) || ' más' else '' end end as texto
+      from generate_series(0, 1) as n, lateral privado.vencen(hoy + n) as v group by v.hogar_id, v.persona, n
+      union all
+      select h.id, p.persona, 2, 'resumen|' || previo, 'resumen', 'Ya está el resumen de ' || meses[extract(month from hoy - 1)::int] || '. Tocá para ver cómo les fue.'
+      from privado.hogares h cross join (values ('a'), ('b')) as p (persona)
+      where extract(day from hoy) = 1 and exists (select 1 from public.gastos g where g.hogar_id = h.id and not g.borrado and left(g.datos ->> 'fecha', 7) = previo)
+    )
+    select t.*, m.usuario from todo t join privado.miembros m on m.hogar_id = t.hogar_id and m.persona = t.persona
+    where exists (select 1 from privado.suscripciones s where s.usuario = m.usuario) order by t.orden
+  loop
+    insert into privado.avisados (hogar_id, clave, usuario) values (a.hogar_id, a.clave || '|' || a.persona, a.usuario) on conflict do nothing;
+    if found then
+      salida := salida || jsonb_build_object('texto', a.texto, 'ruta', a.ruta, 'destinos',
+        (select jsonb_agg(jsonb_build_object('endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth)) from privado.suscripciones s where s.usuario = a.usuario));
+    end if;
+  end loop;
+  return salida;
+end $$;
+
+-- Only for the "avisar" function, called by the scheduled job. Null when the password is not the job's.
+create or replace function public.avisos_del_dia(clave text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from privado.interno i where i.clave = 'cron' and privado.hash(i.valor) = privado.hash(coalesce($1, ''))) then return null; end if;
+  return privado.avisos_de((now() at time zone 'America/Argentina/Buenos_Aires')::date);
+end $$;
+
+-- A light question that needs no account, so a scheduled task can keep a free project from being paused.
+create or replace function public.latido() returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('ok', exists (select 1 from privado.hogares) or true)
+$$;
+
 -- ---------- Permisos de las funciones ----------
+
+revoke all on all functions in schema privado from public, anon, authenticated;
+grant execute on function privado.tablas(), privado.mi_hogar_id(), privado.mi_rev(), privado.mi_persona() to authenticated;
 
 -- Older projects give execute to everybody by default; newer ones to nobody. This leaves both the same.
 revoke all on function public.mi_hogar(), public.crear_hogar(), public.crear_codigo(), public.unirse_hogar(text),
   public.bajar_cambios(bigint, int), public.subir_cambios(jsonb), public.crear_token(), public.recibir_aviso(text, text),
-  public.guardar_suscripcion(text, text, text), public.borrar_suscripcion(text), public.preparar_aviso(uuid, text, jsonb), public.olvidar_suscripcion(text)
+  public.guardar_suscripcion(text, text, text), public.borrar_suscripcion(text), public.preparar_aviso(uuid, text, jsonb), public.olvidar_suscripcion(text),
+  public.mi_cuenta(), public.permitir_ayuda(boolean), public.puede_probar_clave(uuid), public.crear_recuperacion(uuid), public.crear_ayuda(uuid), public.probar_recuperacion(text, text), public.encender_ayuda(uuid), public.cerrar_ayuda(uuid), public.olvidar_telefonos(uuid),
+  public.guardar_copia(text), public.mis_copias(), public.bajar_copia(uuid), public.borrar_copias(uuid), public.usar_ticket(uuid), public.avisos_del_dia(text), public.latido()
   from public, anon, authenticated;
 grant execute on function public.mi_hogar(), public.crear_hogar(), public.crear_codigo(), public.unirse_hogar(text),
   public.bajar_cambios(bigint, int), public.subir_cambios(jsonb), public.crear_token(),
-  public.guardar_suscripcion(text, text, text), public.borrar_suscripcion(text) to authenticated;
-grant execute on function public.preparar_aviso(uuid, text, jsonb), public.olvidar_suscripcion(text) to service_role;
-grant execute on function public.recibir_aviso(text, text) to anon;
+  public.guardar_suscripcion(text, text, text), public.borrar_suscripcion(text),
+  public.mi_cuenta(), public.permitir_ayuda(boolean), public.guardar_copia(text), public.mis_copias(), public.bajar_copia(uuid), public.borrar_copias(uuid) to authenticated;
+grant execute on function public.preparar_aviso(uuid, text, jsonb), public.olvidar_suscripcion(text), public.puede_probar_clave(uuid), public.crear_recuperacion(uuid),
+  public.crear_ayuda(uuid), public.probar_recuperacion(text, text), public.encender_ayuda(uuid), public.cerrar_ayuda(uuid), public.olvidar_telefonos(uuid), public.usar_ticket(uuid), public.avisos_del_dia(text) to service_role;
+grant execute on function public.recibir_aviso(text, text), public.latido() to anon;
 
 commit;
 

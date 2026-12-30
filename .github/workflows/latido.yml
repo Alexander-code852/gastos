@@ -1,0 +1,22 @@
+# Keeps the free Supabase project awake: they are paused after about a week with almost no activity.
+# It only asks "are you there?" with the public key, the same one the app ships with. No secrets, no data.
+# GitHub turns scheduled runs off after 60 days without activity in the repository: it sends a mail, and they come back
+# from the Actions tab with "Enable workflow". See supabase/LEEME.md, "Plan gratuito".
+name: Latido de Supabase
+on:
+  schedule:
+    - cron: "37 13 */3 * *"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  latido:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Consulta mínima a la base
+        env:
+          URL: https://cfrzvreojiqnjctbgvgl.supabase.co
+          CLAVE: sb_publishable_KVBifnhTHuBHi1nYlmJfwQ_PoIs1H9n
+        run: |
+          curl --fail-with-body --silent --show-error --max-time 30 --retry 3 --retry-delay 20 --retry-all-errors \
+            -X POST "$URL/rest/v1/rpc/latido" -H "apikey: $CLAVE" -H "Content-Type: application/json" -d '{}'
