@@ -16,8 +16,7 @@ export function cambiarNube(c) {
 export const conectada = () => !!(cliente?.sesion && N.hogar);
 export const conSesion = () => !!cliente?.sesion;
 
-const nuevoCliente = ({ url, clave, sesion }) => crearCliente({ url, clave, sesion: sesion ?? null, fetch: (...a) => fetch(...a),
-  alCambiarSesion: s => cambiarNube({ sesion: s }), ahora: () => Date.now() });
+const nuevoCliente = ({ url, clave, sesion }, alCambiarSesion = s => cambiarNube({ sesion: s })) => crearCliente({ url, clave, sesion: sesion ?? null, fetch: (...a) => fetch(...a), alCambiarSesion, ahora: () => Date.now() });
 function armar() {
   // A setting that stopped being valid must never keep the app from opening.
   try { cliente = N.url && N.clave ? nuevoCliente(N) : null; } catch { cliente = null; }
@@ -41,6 +40,21 @@ export function configurar(url, clave) {
   cambiarNube({ url: u.origin, clave, ...(cambia ? { sesion: null, hogar: null, token: null, ultimo: null } : {}) });
   armar();
 }
+
+// Password and recovery. The new session replaces this one; the others were closed by the server.
+// The server forgot the phones that got notifications, in case one was lost: this one registers again.
+export async function cambiarClave(clave, nueva) { await cliente.cambiarClave(clave, nueva); await repasarAvisos(); }
+export const crearRecuperacion = clave => cliente.crearRecuperacion(clave);
+export const crearAyuda = clave => cliente.crearAyuda(clave);
+export const miCuenta = () => cliente.miCuenta();
+export const apagarAyuda = () => cliente.apagarAyuda();
+export const encenderAyuda = clave => cliente.encenderAyuda(clave);
+export async function recuperar(mail, codigo, nueva) { const c = await cliente.recuperar(mail, codigo, nueva); cambiarNube({ mail: mail.trim(), error: null }); if (c.entro) try { await verHogar(); await repasarAvisos(); } catch (e) { console.error(e); } return c; } // the new code is always shown, whatever fails later
+// Checks a password without touching the session in use.
+export async function esMiClave(clave) { const c = nuevoCliente({ url: N.url, clave: N.clave }, () => {}); await c.entrar(N.mail, clave); await c.salir(); return true; }
+export const usuario = () => cliente?.sesion?.usuario?.id ?? null;
+export const copias = { guardar: d => cliente.guardarCopia(d), lista: () => cliente.misCopias(), bajar: id => cliente.bajarCopia(id), borrar: salvo => cliente.borrarCopias(salvo) };
+export const tickets = { consultar: () => cliente.consultarTickets(), leer: imagen => cliente.leerTicket(imagen) };
 
 export const registrar = async (mail, pass) => { const r = await cliente.registrar(mail, pass); cambiarNube({ mail }); if (!r.confirmar) await verHogar(); return r; };
 export const entrar = async (mail, pass) => { await cliente.entrar(mail, pass); cambiarNube({ mail }); await verHogar(); };

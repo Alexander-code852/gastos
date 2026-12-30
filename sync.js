@@ -1,6 +1,6 @@
 // Optional layer over the local data: merges two phones through a Supabase project. No DOM, no storage: tested by sync.test.mjs.
 
-export const TABLAS = ["gastos", "ingresos", "presupuestos", "fijos", "reglas", "pendientes", "pagos", "categorias", "ajustes", "metas", "aportes"];
+export const TABLAS = ["gastos", "ingresos", "presupuestos", "fijos", "reglas", "pendientes", "pagos", "categorias", "ajustes", "metas", "aportes", "tarjetas", "viajes", "comentarios"];
 
 const LOTE = 200;
 const ESPERA_MS = 20000;
@@ -222,9 +222,10 @@ const ERRORES = {
   demasiados_intentos: ["datos", "Probaste demasiados códigos. Esperá una hora."],
   hogar_completo: ["datos", "Ese hogar ya tiene dos personas."],
   dato_privado: ["datos", "El servidor rechazó un gasto privado, que no tiene que salir de este teléfono. Actualizá la app."],
+  copia_invalida: ["datos", "La copia es demasiado grande para guardarla en el servidor. Guardá una copia en un archivo."],
   suscripcion_invalida: ["datos", "El servidor no reconoce el servicio de avisos de este navegador."],
   filas_invalidas: ["datos", "Hay un dato que el servidor no acepta. Revisá que la fecha y la hora del teléfono estén bien."],
-  PGRST202: ["servidor", "A tu proyecto de Supabase le falta el esquema. Pegá esquema.sql en el SQL Editor."],
+  PGRST202: ["servidor", "A tu proyecto de Supabase le falta el esquema. Pegá esquema.sql actualizado en el SQL Editor."],
   PGRST205: ["servidor", "A tu proyecto de Supabase le falta el esquema. Pegá esquema.sql en el SQL Editor."],
   42501: ["servidor", "El servidor no dio permiso. Volvé a pegar esquema.sql en el SQL Editor."],
 };
@@ -274,9 +275,9 @@ export function crearCliente({ url, clave, sesion = null, alCambiarSesion = () =
     usuario: { id: r.user?.id ?? actual?.usuario?.id ?? null, mail: r.user?.email ?? actual?.usuario?.mail ?? null },
   });
 
-  async function pedir(ruta, cuerpo, token) {
+  async function pedir(ruta, cuerpo, token, espera = ESPERA_MS) {
     const corte = new AbortController();
-    const reloj = setTimeout(() => corte.abort(), ESPERA_MS);
+    const reloj = setTimeout(() => corte.abort(), espera);
     let r, texto;
     try {
       // New publishable keys are not JWTs: they go only in apikey, and Authorization is kept for the person's token.
@@ -315,19 +316,19 @@ export function crearCliente({ url, clave, sesion = null, alCambiarSesion = () =
 
   const exigirSesion = () => { if (!actual) throw new ErrorSync("sesion", "Entrá con tu cuenta para compartir los datos."); };
 
-  async function rpc(nombre, args) {
+  async function rpc(nombre, args, espera) {
     exigirSesion();
     if (renovando || ahora() > actual.vence - MARGEN_MS) await renovar();
     exigirSesion();
     let token = actual.access_token;
-    let r = await pedir(`/rest/v1/rpc/${nombre}`, args, token);
+    let r = await pedir(`/rest/v1/rpc/${nombre}`, args, token, espera);
     if (r.status === 401) {
       exigirSesion();
       // If another request already renewed it, trying again is enough.
       if (actual.access_token === token) await renovar();
       exigirSesion();
       token = actual.access_token;
-      r = await pedir(`/rest/v1/rpc/${nombre}`, args, token);
+      r = await pedir(`/rest/v1/rpc/${nombre}`, args, token, espera);
     }
     if (!r.ok || r.datos?.error) throw errorDe(r.status, r.datos);
     return r.datos;
@@ -347,14 +348,18 @@ export function crearCliente({ url, clave, sesion = null, alCambiarSesion = () =
     }
   }
 
-  async function funcion(nombre, cuerpo) {
-    exigirSesion();
-    if (renovando || ahora() > actual.vence - MARGEN_MS) await renovar();
-    exigirSesion();
-    const falta = () => new ErrorSync("servidor", "Falta instalar la función de avisos en Supabase. Está en el paso 7 de LEEME.md.");
+  // [what it does, step of LEEME.md]
+  const FUNCIONES = { avisar: ["de avisos", 7], cuenta: ["de contraseñas", 9], ticket: ["de tickets", 10] };
+  async function funcion(nombre, cuerpo, { espera, sinSesion = false } = {}) {
+    if (!sinSesion) {
+      exigirSesion();
+      if (renovando || ahora() > actual.vence - MARGEN_MS) await renovar();
+      exigirSesion();
+    }
+    const [que, paso] = FUNCIONES[nombre], falta = () => new ErrorSync("servidor", `Falta instalar la función ${que} en Supabase. Está en el paso ${paso} de LEEME.md.`);
     let r;
     try {
-      r = await pedir(`/functions/v1/${nombre}`, cuerpo, actual.access_token);
+      r = await pedir(`/functions/v1/${nombre}`, cuerpo, sinSesion ? null : actual.access_token, espera);
     } catch (e) {
       if (await noInstalada(nombre)) throw falta();
       throw e;
@@ -429,6 +434,43 @@ export function crearCliente({ url, clave, sesion = null, alCambiarSesion = () =
       return r.clave;
     },
     avisar: pedido => funcion("avisar", pedido),
+
+    // Password: change it, keep a code to recover it, or help the partner recover theirs.
+    miCuenta: () => rpc("mi_cuenta"),
+    // Turning it off is free; turning it on asks for the password, like everything that opens a way in.
+    apagarAyuda: () => rpc("permitir_ayuda", { si: false }),
+    encenderAyuda: clave => funcion("cuenta", { accion: "permitir", clave }),
+    async cambiarClave(clave, nueva) {
+      const r = await funcion("cuenta", { accion: "cambiar", clave, nueva }, { espera: 60000 });
+      if (r?.cambiada && !r.sesion) throw new ErrorSync("datos", "La contraseña ya cambió. Cerrá sesión y entrá con la nueva.");
+      if (!r?.sesion?.access_token) throw raro();
+      cambiarSesion(armarSesion(r.sesion)); // every other session was closed, this one included
+    },
+    async crearRecuperacion(clave) {
+      const r = await funcion("cuenta", { accion: "codigo", clave });
+      if (!r?.codigo) throw raro();
+      return r.codigo;
+    },
+    async crearAyuda(clave) {
+      const r = await funcion("cuenta", { accion: "ayuda", clave });
+      if (!r?.codigo) throw raro();
+      return r;
+    },
+    async recuperar(mail, codigo, nueva) {
+      const r = await funcion("cuenta", { accion: "recuperar", mail: String(mail).trim(), codigo, nueva }, { sinSesion: true, espera: 60000 });
+      if (!r?.cambiada) throw raro();
+      if (r.sesion) cambiarSesion(armarSesion(r.sesion));
+      return { codigo: r.codigo, entro: !!r.sesion };
+    },
+
+    // Backups travel already encrypted.
+    guardarCopia: datos => rpc("guardar_copia", { datos }, 60000),
+    misCopias: () => rpc("mis_copias"),
+    bajarCopia: async id => (await rpc("bajar_copia", { cual: id }, 60000))?.datos ?? null,
+    borrarCopias: (salvo = null) => rpc("borrar_copias", { salvo }),
+
+    consultarTickets: () => funcion("ticket", { accion: "consultar" }),
+    leerTicket: imagen => funcion("ticket", { imagen }, { espera: 75000 }),
 
     async bajar(cursor) {
       const r = await rpc("bajar_cambios", { desde: version(cursor) });

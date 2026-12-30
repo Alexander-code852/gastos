@@ -1,5 +1,6 @@
 // What every screen needs to know: the month and the filter being looked at, who is who, and saving with its notices.
 import { CAT, MEDIO, otraPersona, parteDe, vista, vistaFijos, movimientosDelMes, resumen, saldo, limitesDe, avisoPresupuesto, estadoPresupuesto, porDia, fijosParaAnotar, parteIngresos } from "./logic.js";
+import { tarjetaPara, noLeidos } from "./calculos.js";
 import { S, ahora, hogar, persona, guardar, pref, guardarPref, meta, leer } from "./almacen.js";
 import { el, icono, ic, fmt, pesos, usd, fechaCorta, hoyIso, mes, say, deslizable, opciones } from "./ui.js";
 
@@ -93,10 +94,12 @@ export function decir(ok, antes, g, acciones = []) {
 }
 // The notice a private expense came from says the same as the expense, so it goes too.
 export const sinAviso = g => g.privado && S.pendientes.some(p => `p:${p.id}` === g.id) ? { pendientes: S.pendientes.filter(p => `p:${p.id}` !== g.id) } : {};
+// The credit card a purchase goes to, when it can be told without asking.
+export const conTarjeta = g => { const tarjeta = tarjetaPara(S.tarjetas, g); return tarjeta ? { ...g, tarjeta } : g; };
 export function guardarGasto(datos, id = null, conDeshacer = false) {
   const antes = S.gastos, previo = id && antes.find(g => g.id === id);
   // an expense deleted on the other phone meanwhile comes back with the edit
-  const g = { ...(previo || { id: id ?? crypto.randomUUID(), ts: Date.now() }), ...datos };
+  const g = { ...(previo || { id: id ?? crypto.randomUUID(), ts: Date.now(), ...conTarjeta(datos) }), ...datos };
   for (const k of Object.keys(g)) if (g[k] === undefined) delete g[k];
   const deshacer = guardar({ gastos: previo ? antes.map(x => x.id === id ? g : x) : [...antes, g], ...sinAviso(g) });
   if (!deshacer) return null;
@@ -117,7 +120,17 @@ export function aplicarFijos() {
   const r = fijosParaAnotar(S.fijos, S.gastos, meta.borrados?.gastos, ahora(), (y, m) => parteIngresos(S.ingresos, y, m).parte);
   sinIngresos = r.gastos.filter(g => g.porIngresos && ingresosDel(g.fecha).parte == null).map(g => g.nota);
   if (r.fijos.every((f, i) => f === S.fijos[i])) return 0;
-  return guardar({ fijos: r.fijos, ...(r.gastos.length ? { gastos: [...S.gastos, ...r.gastos] } : {}) }, { silenciosas: ["fijos"] }) ? r.gastos.length : 0;
+  return guardar({ fijos: r.fijos, ...(r.gastos.length ? { gastos: [...S.gastos, ...r.gastos.map(conTarjeta)] } : {}) }, { silenciosas: ["fijos"] }) ? r.gastos.length : 0;
+}
+
+/* ---------- comments: which ones this phone already showed ---------- */
+const VISTOS = "gastos.comentariosVistos", vistos = new Set(leer(VISTOS, []));
+export const sinLeer = () => noLeidos(S.comentarios, S.gastos, vistos, S.yo, ahora().getTime());
+export function marcarVistos(lista) {
+  const nuevos = lista.filter(c => !vistos.has(c.id));
+  for (const c of nuevos) vistos.add(c.id);
+  if (nuevos.length) guardarPref(VISTOS, JSON.stringify([...vistos].slice(-1000)));
+  return nuevos.length;
 }
 
 /* ---------- rows ---------- */
@@ -147,16 +160,17 @@ export function fila(g, { fecha = true, detalle = false } = {}) {
     if (g.hormiga) partes.push("hormiga");
     if (g.fijoId) partes.push("fijo");
   }
+  const charla = g.de === "ab" ? S.comentarios.filter(c => c.gasto === g.id).length : 0, nuevos = charla ? sinLeer().filter(c => c.gasto === g.id).length : 0;
   const monto = fmt(g.entero != null ? g.monto : montoVista(g));
   const row = el("div", "it", el("button", "edit", { onclick: () => editar(g.id) }, ic(g.cat),
-    el("span", "grow", el("b", null, titulo), el("span", "meta", g.auto && icono("zap", "zap"), el("span", null, g.auto && el("span", "vh", "Se anotó solo. "), g.privado && el("span", "vh", "Privado, solo lo ves vos. "), partes.filter(Boolean).join(" · ")))),
+    el("span", "grow", el("b", null, titulo), el("span", "meta", g.auto && icono("zap", "zap"), el("span", null, g.auto && el("span", "vh", "Se anotó solo. "), g.privado && el("span", "vh", "Privado, solo lo ves vos. "), partes.filter(Boolean).join(" · "))), charla > 0 && el("span", `charla ${nuevos ? "nueva" : ""}`, icono("globo"), String(charla), el("span", "vh", nuevos ? ` comentarios, ${nuevos} sin leer` : " comentarios"), nuevos > 0 && el("span", null, { "aria-hidden": "true" }, "nuevo"))),
     el("span", "am", el("b", "num", monto), etiqueta(g.de, g.privado))),
   el("button", "del", { "aria-label": `Borrar ${titulo} ${monto}`, onclick: () => borrarGasto(g.id) }, "Borrar"));
   deslizable(row, () => borrarGasto(g.id));
   return row;
 }
 export function grande(n, clase = "", f = pesos) {
-  const t = f(Math.abs(n)).replace(/^\$\s?/, "");
-  return el("span", `big num ${clase}`, { style: { "--n": t.length + 1.5 } }, el("i", null, "$"), `${n < 0 ? "−" : ""}${t}`);
+  const [, signo, t] = /^(\D*?)\s?(\d.*)$/.exec(f(Math.abs(n)));
+  return el("span", `big num ${clase}`, { style: { "--n": t.length + signo.length * .5 + 1 } }, el("i", null, signo), `${n < 0 ? "−" : ""}${t}`);
 }
 export const seccion = (titulo, accion, alTocar) => el("div", "sec", el("h2", null, titulo), alTocar ? el("button", "link", { onclick: alTocar }, accion) : accion && el("span", "num", accion));

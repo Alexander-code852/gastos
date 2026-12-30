@@ -1,6 +1,7 @@
 // Bump VERSION on every deploy so phones pick up the new files.
-const VERSION = "gastos-v27";
+const VERSION = "gastos-v28";
 const FILES = ["./", "index.html", "style.css", "app.js", "ui.js", "comun.js", "almacen.js", "cargar.js", "ajustes.js", "metas.js", "nube.js", "push.js",
+  "calculos.js", "tarjetas.js", "viajes.js", "comentarios.js", "resumen.js", "cuenta.js", "copia.js", "bloqueo.js", "ticket.js", "respaldo.js", "formulario.js",
   "logic.js", "bandeja.js", "avisos.js", "sync.js", "demo.js", "manifest.webmanifest",
   "icon-192.png", "icon-512.png", "apple-touch-icon.png",
   "fonts/inter.woff2"];
@@ -24,7 +25,7 @@ self.addEventListener("fetch", e => {
 self.addEventListener("push", e => {
   let d = {};
   try { d = e.data.json(); } catch {}
-  const ruta = ["revisar", "compartido", "ajustes"].includes(d.ruta) ? d.ruta : "inicio";
+  const ruta = ["revisar", "compartido", "ajustes", "resumen"].includes(d.ruta) ? d.ruta : "inicio";
   e.waitUntil(self.registration.showNotification("Gastos", { body: typeof d.texto === "string" ? d.texto : "Hay novedades.", icon: "icon-192.png", data: { ruta }, lang: "es-AR" }));
 });
 

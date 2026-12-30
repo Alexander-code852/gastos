@@ -243,7 +243,7 @@ html:has(.sheet[open]) { overflow: hidden; }
 .x { flex: none; }
 .sheet-h .x { width: 40px; height: 40px; border-radius: 50%; background: var(--chip); color: var(--mu); display: grid; place-items: center; }
 .sheet-h .x svg { width: 16px; height: 16px; stroke-width: 2.2; }
-.sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: 6px 18px calc(22px + var(--sab)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
+.sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: 6px 18px calc(22px + var(--sab)); display: grid; grid-auto-rows: max-content; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
 .sheet-body .card, .sheet-body .list { margin: 0; }
 .sheet-body .sec { margin: 4px 4px -6px; }
 .sheet-body form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
@@ -484,3 +484,41 @@ tr:last-child > * { border-bottom: 0; } th:first-child { text-align: left; white
   @keyframes entNombre { from { opacity: 0; transform: translateY(8px); } }
   @keyframes entSale { to { opacity: 0; visibility: hidden; } }
 }
+
+/* Cards, trips, comments, the month of the two, lock */
+.vence .estado { display: inline-block; margin-right: 6px; }
+.estado.pasado:empty, .estado:empty { display: none; }
+.despues { margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--ln); }
+.card > .line:only-child { min-height: 44px; }
+.resumen-t { background: var(--card); border-radius: 20px; padding: 0 16px; }
+.resumen-t summary { min-height: 52px; gap: 12px; color: var(--tx); font-size: 14.5px; }
+.resumen-t summary::after { content: ""; width: 7px; height: 7px; border: solid var(--fa); border-width: 0 2px 2px 0; transform: rotate(45deg); margin: -4px 3px 0 0; flex: none; }
+.resumen-t[open] summary::after { transform: rotate(-135deg); margin-top: 4px; }
+.resumen-t .list { padding: 0; border-radius: 0; border-top: 1px solid var(--ln); }
+.fila.check { cursor: pointer; }
+.fila.check .num { font-weight: 650; }
+.hallazgos .fila { font-weight: 450; align-items: flex-start; } .hallazgos p { align-self: center; line-height: 1.45; } .hallazgos b { color: var(--mu); }
+.mas-usd { font-size: 20px; font-weight: 650; letter-spacing: -.02em; margin: 2px 0 4px; }
+.charla { display: inline-flex; align-items: center; gap: 4px; margin-top: 5px; font-size: 12px; font-weight: 600; color: var(--mu); } .charla svg { width: 13px; height: 13px; }
+.charla.nueva { color: var(--yo-t); background: var(--yo-s); border-radius: 6px; padding: 2px 7px; }
+.hilo { display: grid; gap: 10px; }
+.dicho { display: flex; align-items: flex-end; gap: 8px; max-width: 88%; } .dicho.mio { justify-self: end; }
+.burbuja { background: var(--card); border-radius: 16px 16px 16px 5px; padding: 9px 13px; min-width: 0; overflow-wrap: anywhere; } .mio .burbuja { background: var(--yo-s); border-radius: 16px 16px 5px 16px; }
+.burbuja .sub { font-size: 11.5px; } .dicho .mini-x { margin: 0 -8px 0 -4px; order: -1; }
+textarea.corto { min-height: 72px; }
+.comentar { margin-top: 16px; }
+.notas { display: flex; justify-content: center; gap: 8px; } .notas .note:first-child { min-width: 0; } .note.foto { flex: none; width: 44px; padding: 0; justify-content: center; } .note.foto svg { width: 19px; height: 19px; }
+#viajes svg { color: inherit; }
+.apila { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.recupera { font-size: 21px; letter-spacing: .06em; background: var(--card); border-radius: 16px; } .palabras { font-size: 18px; letter-spacing: 0; background: var(--card); border-radius: 16px; line-height: 1.5; }
+.sub.ojo { color: var(--warn); font-weight: 550; }
+.card .switch + .sub { margin-top: 4px; }
+a.btn { text-decoration: none; }
+
+#cerrojo { position: fixed; inset: 0; width: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; padding: 0; background: var(--bg); color: var(--tx); }
+#cerrojo[open] { display: grid; place-items: center; overflow-y: auto; }
+#cerrojo::backdrop { background: var(--bg); }
+.cerrojo-in { width: min(100%, 360px); padding: 24px; display: grid; gap: 14px; justify-items: center; text-align: center; } .cerrojo-in form { display: grid; gap: 12px; width: 100%; } .cerrojo-in .link { margin: 0; }
+.cerrojo-in .pin { text-align: center; font-size: 22px; letter-spacing: .3em; } .cerrojo-in .error:empty { display: none; }
+/* Behind the lock, or while the app is not on screen, nothing can be read */
+.cerrada .hd, .cerrada .wrap, .cerrada .tabs, .cerrada .sheet, .cerrada #toast, .tapada .hd, .tapada .wrap, .tapada .sheet { visibility: hidden !important; }

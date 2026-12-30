@@ -1,13 +1,18 @@
 // The + panel: loads and edits expenses and income, and completes by hand a detected notice.
 import { CATS, CAT, MEDIOS, MEDIO, CASAS_DOLAR, parseMonto, parteCuota, parteDe, evaluarMonto, teclear, sugerirCategoria, notasUsadas, ordenarCategorias, leerDolares } from "./logic.js";
 import { categoriaDe, compraEnCuotas, totalDe, notaDe, ingresoDePendiente } from "./bandeja.js";
+import { tarjetaPara, viajesEn } from "./calculos.js";
+import { tarjetasDe, enQueResumen } from "./tarjetas.js";
+import { hojaHilo } from "./comentarios.js";
+import { hojaTicket } from "./ticket.js";
 import { S, ahora, hogar, guardar, pref, guardarPref, leer, demo } from "./almacen.js";
 import { $, el, icono, ic, fmt, inputFmt, hoyIso, ayerIso, iso, say, abrir, cerrar, panel, opciones, calm, mesAnio } from "./ui.js";
 import { V, yo, pareja, av, nombrePareja, tuPareja, deParejaTxt, miParte, ingresosDel, faltaIngreso, aFavor, saldoHoy, etiquetaCat, guardarGasto, borrarGasto, borrarDe, esMesActual, cotizacion, sinAviso } from "./comun.js";
 
 const DOLAR_URL = "https://dolarapi.com/v1/dolares";
 const vacio = () => ({ modo: "gasto", id: null, pend: null, cat: S.gastos.length ? ordenarCategorias(CATS, S.gastos, ahora())[0][0] : CATS[0][0], medio: "efectivo", de: yo(), pago: yo(), parte: hogar().division, porIngresos: !!hogar().porIngresos, fijada: false, otro: false, privado: false,
-  otroDia: false, usd: false, casa: pref("gastos.casa", "bolsa"), catManual: false, hormigaManual: false, cotizManual: false, antes: null });
+  otroDia: false, usd: false, casa: pref("gastos.casa", "bolsa"), catManual: false, hormigaManual: false, cotizManual: false, antes: null,
+  tarjeta: null, tarjetaManual: false, viaje: null, viajeManual: false, texto: "" });
 let P = vacio();
 let abrirCategorias = () => {}, alResolver = () => {};
 export const conectar = o => { abrirCategorias = o.abrirCategorias; alResolver = o.alResolver; };
@@ -85,6 +90,18 @@ function dibujar() {
   $("medioBtn").setAttribute("aria-label", `Medio de pago: ${MEDIO[P.medio]}. Cambiar`);
   opciones($("medios"), MEDIOS, P.medio, m => { P.medio = m; if (m !== "credito") $("cuotas").value = "1"; dibujar(); });
   $("cuotasRow").hidden = P.medio !== "credito";
+  // The card and the trip follow the rest until one is picked by hand.
+  const fechaG = $("fecha").value || hoyIso(), mias = gasto && P.medio === "credito" ? tarjetasDe(P.pago) : [];
+  if (!P.tarjetaManual || !mias.some(t => t.id === P.tarjeta)) P.tarjeta = tarjetaPara(S.tarjetas, { medio: P.medio, pago: P.pago, origen: P.pend?.origen }) ?? (P.tarjetaManual && P.tarjeta === "" ? "" : null);
+  $("tarjetaRow").hidden = !mias.length;
+  if (mias.length) {
+    opciones($("tarjetas"), [...mias.map(t => [t.id, t.nombre]), ["", "Otra"]], P.tarjeta ?? "", id => { P.tarjeta = id; P.tarjetaManual = true; dibujar(); });
+    $("tarjetaTxt").textContent = P.tarjeta ? enQueResumen(P.tarjeta, fechaG) : "";
+  }
+  const activos = gasto ? viajesEn(S.viajes, fechaG) : [], deViaje = gasto ? [...activos, ...S.viajes.filter(v => v.id === P.viaje && !activos.includes(v))] : [];
+  if (!P.viajeManual) P.viaje = activos.length === 1 ? activos[0].id : null;
+  $("viajeBox").hidden = !deViaje.length;
+  if (deViaje.length) opciones($("viajes"), [...deViaje.map(v => [v.id, icono("avion"), v.nombre]), [null, "No es de un viaje"]], S.viajes.some(v => v.id === P.viaje) ? P.viaje : null, id => { P.viaje = id; P.viajeManual = true; dibujar(); });
   const n = Number($("cuotas").value);
   $("cuotaInfo").textContent = n > 1 && monto > 0 ? `${n} de ${fmt(parteCuota(monto, n, 0))}` : "";
 
@@ -123,6 +140,10 @@ function dibujar() {
   $("guardar").textContent = (editando ? "Guardar" : "Agregar") + (monto > 0 ? ` ${fmt(monto)}` : "");
   $("repetirHoy").hidden = !(editando && gasto);
   $("borrarEste").hidden = !editando;
+  $("fotoBtn").hidden = !gasto || editando || !!P.pend;
+  const charla = editando && g?.de === "ab" ? S.comentarios.filter(c => c.gasto === g.id).length : -1;
+  $("comentar").hidden = charla < 0;
+  $("comentar").replaceChildren(icono("globo"), charla > 0 ? `Ver ${charla === 1 ? "1 comentario" : `${charla} comentarios`}` : "Comentar este gasto");
 }
 
 // The split in pesos and where it leaves the balance between the two.
@@ -140,7 +161,7 @@ function explicar(monto) {
 function datos(monto, fecha = $("fecha").value || hoyIso()) {
   return { monto, cat: P.cat, medio: P.medio, cuotas: P.medio === "credito" ? Number($("cuotas").value) : 1, nota: $("nota").value.trim(), fecha, hormiga: $("esHormiga").checked,
     de: P.de, pago: P.pago, parte: P.de === "ab" ? P.parte : undefined, porIngresos: P.de === "ab" && P.porIngresos && (P.fijada || ingresosDel(fecha).parte != null) || undefined,
-    privado: P.privado && P.de === yo() && P.pago === yo() || undefined,
+    privado: P.privado && P.de === yo() && P.pago === yo() || undefined, tarjeta: P.medio === "credito" && P.tarjeta || undefined, viaje: P.viaje || undefined,
     // always set, so editing a dollar expense back to pesos clears them
     ...(P.usd ? { usd: evaluarMonto($("monto").value), cotizacion: parseMonto($("cotiz").value), tipoDolar: P.casa } : { usd: undefined, cotizacion: undefined, tipoDolar: undefined }) };
 }
@@ -153,8 +174,9 @@ function montoValido() {
 
 function mostrarPanel(conTeclado) {
   $("notasList").replaceChildren(...notasUsadas(S.gastos).map(n => el("option", null, { value: n })));
-  $("aviso").hidden = !P.pend;
-  $("aviso").textContent = P.pend ? P.pend.texto : "";
+  const texto = P.pend?.texto ?? P.texto;
+  $("aviso").hidden = !texto;
+  $("aviso").textContent = texto;
   dibujar();
   abrir($("nuevo"));
   $("nuevoMid").scrollTop = 0;
@@ -178,11 +200,23 @@ function ponerCuotas(n) {
 export function editarGasto(id) {
   const g = S.gastos.find(x => x.id === id);
   if (!g) return;
-  limpiar({ id, cat: g.cat, medio: g.medio, de: g.de, pago: g.pago, parte: g.parte ?? hogar().division, porIngresos: g.de === "ab" ? !!g.porIngresos : !!hogar().porIngresos, fijada: !!g.porIngresos, privado: !!g.privado, usd: !!g.usd, casa: g.tipoDolar ?? pref("gastos.casa", "bolsa"), cotizManual: !!g.usd });
+  limpiar({ id, cat: g.cat, medio: g.medio, de: g.de, pago: g.pago, parte: g.parte ?? hogar().division, porIngresos: g.de === "ab" ? !!g.porIngresos : !!hogar().porIngresos, fijada: !!g.porIngresos, privado: !!g.privado, usd: !!g.usd, casa: g.tipoDolar ?? pref("gastos.casa", "bolsa"), cotizManual: !!g.usd,
+    tarjeta: g.tarjeta ?? "", tarjetaManual: true, viaje: g.viaje ?? null, viajeManual: true });
   $("monto").value = inputFmt(g.usd ?? g.monto); $("nota").value = g.nota || ""; $("fecha").value = g.fecha; $("esHormiga").checked = !!g.hormiga;
   ponerCuotas(g.cuotas || 1);
   if (g.usd) { $("cotiz").value = inputFmt(g.cotizacion); cargarDolares(); } // keeps the rate it was saved with
   mostrarPanel(false);
+}
+// Filled in from outside: an address, something said out loud or the photo of a receipt. Nothing is saved until it is confirmed.
+export function cargarCon({ tipo = "gasto", monto, usd = false, nota = "", de = yo(), cat, fecha, texto = "" }) {
+  const gasto = tipo === "gasto";
+  limpiar({ modo: tipo, de, usd: gasto && usd, casa: usd ? "tarjeta" : pref("gastos.casa", "bolsa"), texto, ...(gasto && cat ? { cat, catManual: cat !== "otros" } : {}) });
+  if (gasto && nota) { const propia = sugerirCategoria(S.gastos, nota); if (propia) { P.cat = propia; $("esHormiga").checked = !!CAT[propia]?.h; } }
+  if (monto) $("monto").value = inputFmt(monto);
+  $("nota").value = nota;
+  if (fecha) $("fecha").value = fecha;
+  if (P.usd) cargarDolares();
+  mostrarPanel(!monto);
 }
 export function editarIngreso(id) {
   const x = S.ingresos.find(i => i.id === id);
@@ -242,6 +276,8 @@ $("notaBtn").onclick = () => {
   const b = $("cats").querySelector('[aria-checked="true"]');
   if (b) $("cats").scrollTo({ left: b.offsetLeft - $("cats").offsetLeft - ($("cats").clientWidth - b.offsetWidth) / 2, behavior: calm.matches ? "auto" : "smooth" });
 };
+$("comentar").onclick = () => hojaHilo(P.id, dibujar);
+$("fotoBtn").onclick = () => { const { de, pago } = P; hojaTicket(t => { cargarCon({ ...t, de }); P.pago = pago; dibujar(); }); };
 $("privado").onclick = () => { P.privado = !P.privado; dibujar(); };
 $("medioBtn").onclick = () => mostrar("mediosBox", "medioBtn", $("mediosBox").hidden);
 $("parte").addEventListener("input", () => { P.parte = miParte(Number($("parte").value)); P.otro = true; P.porIngresos = false; dibujar(); });

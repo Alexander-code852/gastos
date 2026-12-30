@@ -65,7 +65,7 @@
         <div class="monto-row"><button type="button" class="moneda" id="moneda">$</button><input id="monto" inputmode="none" autocomplete="off" placeholder="0" aria-describedby="montoCalc formErr"></div>
         <p class="monto-calc" id="montoCalc" aria-live="polite"></p>
         <p class="form-err" id="formErr" role="alert" hidden>Escribí un monto mayor a cero, por ejemplo 1500 o 1.500,50.</p>
-        <button type="button" class="note" id="notaBtn" aria-expanded="false" aria-controls="detalle"></button>
+        <div class="notas"><button type="button" class="note" id="notaBtn" aria-expanded="false" aria-controls="detalle"></button><button type="button" class="note foto" id="fotoBtn" aria-label="Leer la foto de un ticket"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.500A1.500 1.500 0 0 1 5.500 7H8l1.500-2.500h5L16 7h2.500A1.500 1.500 0 0 1 20 8.500v9a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 17.500ZM15.300 12.700a3.300 3.300 0 1 1-6.600 0 3.300 3.300 0 0 1 6.600 0Z"/></svg></button></div>
       </div>
       <div id="usdRow" class="usd-row" hidden>
         <div class="chips one-row" id="casas" role="radiogroup" aria-label="Cotización del dólar"></div>
@@ -99,6 +99,7 @@
             </select>
             <span class="sub" id="cuotaInfo"></span>
           </div>
+          <div id="tarjetaRow" hidden><div id="tarjetas" class="chips" role="radiogroup" aria-label="Con qué tarjeta"></div><p class="sub ayuda" id="tarjetaTxt" aria-live="polite"></p></div>
         </div>
       </div>
       <div id="divideBox"><span class="q" id="divideLbl">¿Cómo se divide?</span>
@@ -111,6 +112,8 @@
         <div class="chips" id="fechas" role="radiogroup" aria-labelledby="fechaLbl"></div>
         <input id="fecha" class="inp" type="date" aria-label="Fecha" hidden>
       </div>
+      <div id="viajeBox" hidden><span class="q" id="viajeLbl">Viaje o evento</span><div class="chips" id="viajes" role="radiogroup" aria-labelledby="viajeLbl"></div></div>
+      <button class="btn soft ancho comentar" id="comentar" type="button" hidden></button>
       <button class="link peligro" id="borrarEste" type="button" hidden>Borrar</button>
     </div>
     <div class="nuevo-foot">
@@ -142,6 +145,9 @@
     <div class="sheet-body" id="hojaBody"></div>
   </div>
 </dialog>
+
+<!-- Lock screen, see bloqueo.js -->
+<dialog id="cerrojo" aria-label="Gastos está bloqueada"></dialog>
 
 <div id="toast" popover="manual" role="status" aria-live="polite"><span id="toastTxt"></span><span id="toastBtns"></span></div>
 <script type="module" src="app.js"></script>

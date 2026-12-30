@@ -130,6 +130,7 @@ export function leerBackup(obj) {
       ts: Number.isFinite(g.ts) ? g.ts : Date.now(),
     };
     if (typeof g.fijoId === "string" && g.fijoId) out.fijoId = g.fijoId;
+    for (const k of ["tarjeta", "viaje"]) if (typeof g[k] === "string" && g[k]) out[k] = g[k].slice(0, 60);
     Object.assign(out, leerReparto(g));
     if (puedeSerPrivado(g)) out.privado = true;
     if (g.auto === true) out.auto = true;
@@ -167,6 +168,7 @@ export function leerBackup(obj) {
         activo: f.activo !== false,
         ultimoMes: f.ultimoMes,
         ...leerReparto(f),
+        ...(f.aPagar === true ? { aPagar: true } : f.aMano === true ? { aMano: true } : {}), ...(leerMeses(f.saltados).length ? { saltados: leerMeses(f.saltados) } : {}),
       };
     });
   }
@@ -189,6 +191,8 @@ export function leerBackup(obj) {
   return { gastos, presupuestos, fijos, ingresos, categorias, ...(obj?.version >= 5 ? { pareja: leerPareja(obj, limites) } : {}) };
 }
 
+const leerMeses = l => Array.isArray(l) ? l.filter(k => typeof k === "string" && /^\d{4}-\d{2}$/.test(k)) : [];
+const esDia = d => Number.isInteger(d) && d >= 1 && d <= 31;
 const esPersona = p => p === "a" || p === "b";
 const porcentaje = v => typeof v === "number" && v >= 0 && v <= 100;
 const leerReparto = g => ({
@@ -211,7 +215,11 @@ function leerPareja(obj, limites) {
     pendientes: lista("pendientes").filter(p => esPersona(p.pago) && ["pendiente", "anotado", "descartado"].includes(p.estado)),
     metas: lista("metas").filter(m => positivo(m.objetivo)).map(m => ({ ...m, nombre: String(m.nombre ?? "").slice(0, 40) || "Meta" })),
     aportes: lista("aportes").filter(x => esPersona(x.de) && positivo(x.monto) && typeof x.meta === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x.fecha ?? "")),
+    tarjetas: lista("tarjetas").filter(t => esPersona(t.de) && esDia(t.cierre) && esDia(t.vence)).map(t => ({ ...t, nombre: String(t.nombre ?? "").slice(0, 30) || "Tarjeta", ...(t.pagados ? { pagados: leerMeses(t.pagados) } : {}) })),
+    viajes: lista("viajes").filter(v => /^\d{4}-\d{2}-\d{2}$/.test(v.desde ?? "") && /^\d{4}-\d{2}-\d{2}$/.test(v.hasta ?? "") && v.desde <= v.hasta).map(v => ({ ...v, nombre: String(v.nombre ?? "").slice(0, 40) || "Viaje" })),
+    comentarios: lista("comentarios").filter(c => esPersona(c.de) && typeof c.gasto === "string" && typeof c.texto === "string" && c.texto).map(c => ({ ...c, texto: c.texto.slice(0, 300) })),
     ajustes: [...(h ? [{ id: "hogar", ...leerHogar(h), ...sello(h) }] : []),
+      ...lista("ajustes").filter(x => x.id === "atajo" && leerEnlaceAtajo(x.url)).map(x => ({ id: "atajo", url: leerEnlaceAtajo(x.url), ...sello(x) })),
       ...lista("ajustes").filter(x => x.id === "persona|a" || x.id === "persona|b").map(x => ({ id: x.id, ...leerPersona(x), ...sello(x) }))],
   };
 }
@@ -253,13 +261,17 @@ export function ultimoMesInicial(hoy, incluirEsteMes) {
   return mesKey(d.getFullYear(), d.getMonth());
 }
 
+// One paid by hand is saved as activo: false plus aPagar, so a phone with an older version leaves it alone instead of noting it as paid.
+// Paused, it keeps aMano instead, to come back the same way.
+export const fijoActivo = f => f.activo || f.aPagar === true;
+
 // Expenses due since each fixed expense's ultimoMes. Ids are "<fijoId>:<YYYY-MM>", and ultimoMes only moves forward,
 // so running it again never duplicates and deleting a generated expense never brings it back.
 export function fijosPendientes(fijos, hoy = new Date()) {
   const cur = hoy.getFullYear() * 12 + hoy.getMonth();
   const gastos = [];
   const next = fijos.map(f => {
-    if (!f.activo) return f;
+    if (!f.activo || f.aPagar) return f; // the ones paid by hand are noted when they are paid
     const [uy, um] = f.ultimoMes.split("-").map(Number);
     let ultimoMes = f.ultimoMes;
     for (let t = uy * 12 + um; t <= cur; t++) {
@@ -495,7 +507,7 @@ export function referenciaRitmo(gastos, fijos, y, m, presupuesto) {
   const movs = movimientosDelMes(gastos, y, m);
   if (positivo(presupuesto)) {
     const k = mesKey(y, m);
-    const pendientes = fijos.filter(f => f.activo && f.ultimoMes < k).reduce((s, f) => s + f.monto, 0);
+    const pendientes = fijos.filter(f => fijoActivo(f) && f.ultimoMes < k && !(f.aPagar && (f.saltados?.includes(k) || movs.some(g => g.id === `${f.id}:${k}`)))).reduce((s, f) => s + f.monto, 0);
     const ref = round2(presupuesto - (movs.reduce((s, g) => s + g.monto, 0) - gastoVariable(movs)) - pendientes);
     return ref > 0 ? ref : null;
   }
@@ -549,6 +561,12 @@ export const otraPersona = p => p === "a" ? "b" : "a";
 export function leerHogar(raw) {
   const n = p => typeof raw?.nombres?.[p] === "string" ? raw.nombres[p].trim().slice(0, 20) : "";
   return { nombres: { a: n("a"), b: n("b") }, division: porcentaje(raw?.division) ? raw.division : 50, ...(raw?.porIngresos === true ? { porIngresos: true } : {}) };
+}
+
+// A shortcut shared from iPhone. Anything else is refused: the other person opens it with one tap.
+export function leerEnlaceAtajo(texto) {
+  const m = /^https:\/\/www\.icloud\.com\/shortcuts\/([0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/?$/i.exec(String(texto ?? "").trim());
+  return m ? `https://www.icloud.com/shortcuts/${m[1]}` : "";
 }
 
 // What each one tells about themselves: where to send them money, and a small picture.

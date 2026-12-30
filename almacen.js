@@ -1,9 +1,10 @@
 // What the app knows and where it is saved. Every write goes through guardar(): phone first, screen and sync afterwards.
 import { leerCategorias, usarCategorias, completar, leerHogar, leerPersona, migrarPresupuestos } from "./logic.js";
-import { marcarCambios, metaVacia } from "./sync.js";
+import { marcarCambios, metaVacia, TABLAS } from "./sync.js";
 
 export const KEYS = { gastos: "gastos.v1", ingresos: "gastos.ingresos", presupuestos: "gastos.limites", fijos: "gastos.fijos", reglas: "gastos.reglas",
-  pendientes: "gastos.pendientes", pagos: "gastos.pagos", metas: "gastos.metas", aportes: "gastos.aportes", categorias: "gastos.categorias", ajustes: "gastos.hogar" };
+  pendientes: "gastos.pendientes", pagos: "gastos.pagos", metas: "gastos.metas", aportes: "gastos.aportes", categorias: "gastos.categorias", ajustes: "gastos.hogar",
+  tarjetas: "gastos.tarjetas", viajes: "gastos.viajes", comentarios: "gastos.comentarios" };
 const META_KEY = "gastos.sync", YO_KEY = "gastos.yo", VIEJOS = "gastos.presupuestos", COPIA_KEY = "gastos.antesDePareja";
 
 // ?demo=1 runs on sample data in memory: it never reads or writes what is saved on the phone, and never talks to a server.
@@ -53,9 +54,17 @@ export const S = {
   aportes: lista(KEYS.aportes),
   categorias: leerCategorias(leer(KEYS.categorias, null)),
   ajustes: lista(KEYS.ajustes),
+  tarjetas: lista(KEYS.tarjetas),
+  viajes: lista(KEYS.viajes),
+  comentarios: lista(KEYS.comentarios),
 };
 usarCategorias(S.categorias);
 export let meta = { ...metaVacia(), ...leer(META_KEY, {}) };
+// An older version skips the tables it does not know but still moves its place forward, so after an update everything is read once more.
+if (pref("gastos.tablas") !== String(TABLAS.length)) {
+  if (meta.cursor) { meta = { ...meta, cursor: 0 }; guardarPref(META_KEY, JSON.stringify(meta)); }
+  guardarPref("gastos.tablas", String(TABLAS.length));
+}
 
 export const hogar = () => leerHogar(S.ajustes.find(a => a.id === "hogar"));
 export const persona = p => leerPersona(S.ajustes.find(a => a.id === `persona|${p}`));
@@ -83,6 +92,12 @@ export function escribir({ colecciones = {}, meta: m = meta, yo: y = S.yo }) {
 // it works record by record, so whatever arrived from the other phone in the meantime stays.
 // `silenciosas` are lists whose change is not news for the other phone (a fixed expense moving to its next month).
 export function guardar(cambios, { silenciosas = [], persona = S.yo } = {}) {
+  // Comments live as long as their expense is there and shared.
+  if (cambios.gastos && S.comentarios.length) {
+    const eran = new Set(S.gastos.filter(g => g.de === "ab").map(g => g.id)), son = new Set(cambios.gastos.filter(g => g.de === "ab").map(g => g.id)), base = cambios.comentarios ?? S.comentarios;
+    const quedan = base.filter(c => !eran.has(c.gasto) || son.has(c.gasto));
+    if (quedan.length < base.length) cambios = { ...cambios, comentarios: quedan };
+  }
   const tablas = Object.keys(cambios).filter(t => !silenciosas.includes(t));
   const antes = Object.fromEntries(tablas.map(t => [t, S[t]]));
   const r = marcarCambios(antes, Object.fromEntries(tablas.map(t => [t, cambios[t]])), meta, Date.now());

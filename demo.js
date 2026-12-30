@@ -10,6 +10,7 @@ export function datosDemo(hoy, cual, pareja = "Sol") {
   const h = hoy.getDate();
   let n = 0;
   const g = (de, pago, monto, cat, nota, d, mes = 0, extra = {}) => ({ id: `d${++n}`, ts: 1000 + n, monto, cat, nota, medio: "debito", cuotas: 1, hormiga: false, fecha: dia(d, mes), de, pago, ...(de === "ab" ? { parte: 50 } : {}), ...extra });
+  const sumar = n => { const f = new Date(hoy.getFullYear(), hoy.getMonth(), h + n); return { dia: f.getDate(), iso: `${f.getFullYear()}-${pad(f.getMonth() + 1)}-${pad(f.getDate())}` }; };
   const visa = { medio: "credito", auto: true, origen: "Visa" }, mp = { medio: "mp", auto: true, origen: "Mercado Pago" };
 
   if (cual === "viejo") {
@@ -22,19 +23,22 @@ export function datosDemo(hoy, cual, pareja = "Sol") {
   const gastos = [
     // shared: 516.000, of which "a" paid 296.400
     g("ab", "b", 219600, "hogar", "Alquiler, primera parte", 3, 0, { medio: "transferencia" }), g("ab", "a", 60400, "hogar", "Alquiler, segunda parte", 3, 0, { medio: "transferencia" }),
-    g("ab", "a", 93900, "super", "Carrefour", 12, 0, visa), g("ab", "a", 48600, "super", "Coto", h - 1, 0, { ...visa, ts: 9001 }),
-    g("ab", "a", 61300, "servicios", "Edenor y Metrogas", 9), g("ab", "a", 32200, "salidas", "Cine", 14, 0, mp),
+    g("ab", "a", 93900, "super", "Carrefour", 12, 0, visa), g("ab", "a", 48600, "super", "Coto", h - 1, 0, { ...visa, ts: 9001, viaje: "v1" }),
+    g("ab", "a", 61300, "servicios", "Edenor y Metrogas", 9), g("ab", "a", 32200, "salidas", "Cine", 14, 0, { ...mp, viaje: "v1" }),
     // only "a": 412.300
     g("a", "a", 4800, "cafe", "Café Martínez", h, 0, { ...mp, ts: 9002, hormiga: true }), g("a", "a", 168000, "ropa", "Regalo de aniversario", 10, 0, { medio: "credito", privado: true }), g("a", "a", 74500, "transporte", "YPF", 16, 0, visa),
     g("a", "a", 56000, "salud", "Gimnasio", 4), g("a", "a", 38200, "kiosco", "Kiosco", 18, 0, { hormiga: true, medio: "efectivo" }), g("a", "a", 3900, "suscripciones", "Spotify", 6, 0, visa), g("a", "a", 66900, "comida", "Almuerzos", 20, 0, mp),
     // only "b": 356.200
-    g("b", "b", 12900, "salud", "Farmacity", h - 1, 0, { ts: 9000 }), g("b", "b", 143300, "ropa", "Ropa", 15, 0, { medio: "credito" }), g("b", "b", 200000, "otros", "Curso", 7),
+    g("b", "b", 12900, "salud", "Farmacity", h - 1, 0, { ts: 9000, viaje: "v1" }), g("b", "b", 143300, "ropa", "Ropa", 15, 0, { medio: "credito" }), g("b", "b", 200000, "otros", "Curso", 7),
     // the month before: a bit more by this day, and even between the two
     g("a", "a", 470000, "otros", "Varios", 2, -1), g("b", "b", 366200, "otros", "Varios", 3, -1), g("ab", "a", 280000, "hogar", "Alquiler", 3, -1), g("ab", "b", 280000, "super", "Supermercado", 8, -1),
   ];
   for (let i = 2; i <= 7; i++) gastos.push(g("a", "a", 300000 + i * 23000 % 90000, "otros", "Varios", 8, -i), g("a", "a", 30000 + i * 7000 % 25000, "cafe", "Cafés", 12, -i, { hormiga: true }),
     g("b", "b", 280000 + i * 31000 % 80000, "otros", "Varios", 9, -i), g("ab", i === 3 ? "b" : "a", 260000, "hogar", "Alquiler", 3, -i), g("ab", i === 2 ? "a" : "b", 260000, "super", "Supermercado", 10, -i));
 
+  for (const x of gastos) if (x.medio === "credito") x.tarjeta = x.pago === "a" ? "t1" : "t2";
+  gastos.push(g("a", "a", 540000, "otros", "Celular nuevo", 12, -2, { medio: "credito", cuotas: 12, tarjeta: "t1" }));
+  const coto = gastos.find(x => x.nota === "Coto").id;
   const pend = (id, comercio, monto, hora, origen, medio) => ({ id, texto: `Pagaste $ ${monto} en ${comercio}`, pago: "a", estado: "pendiente", via: "servidor", recibido: hoy.getTime(), leido: true, monto, moneda: "ARS", comercio, fecha: dia(h), hora, medio, origen, cuotas: null, tipo: "consumo" });
   return {
     "gastos.v1": gastos,
@@ -45,12 +49,16 @@ export function datosDemo(hoy, cual, pareja = "Sol") {
       { ...pend("p4", pareja || "Transferencia", 38400, "08:15", "Mercado Pago", "transferencia"), texto: `Recibiste $ 38.400${pareja ? ` de ${pareja}` : ""}`, tipo: "ingreso", cobro: "claro" }],
     "gastos.reglas": [{ id: "a|spotify", clave: "spotify", nombre: "Spotify", persona: "a", de: "a" }, ...["Coto", "Día", "Carrefour"].map(c => ({ id: `a|${c.toLowerCase()}`, clave: c === "Día" ? "dia" : c.toLowerCase(), nombre: c, persona: "a", de: "ab", parte: 50 }))],
     "gastos.fijos": [{ id: "f1", nombre: "Alquiler", monto: 280000, cat: "hogar", medio: "transferencia", dia: 3, activo: true, ultimoMes: dia(1).slice(0, 7), de: "ab", pago: "a", parte: 50 },
+      { id: "f3", nombre: "Internet", monto: 28900, cat: "servicios", medio: "transferencia", dia: sumar(1).dia, activo: false, aPagar: true, ultimoMes: sumar(-32).iso.slice(0, 7), de: "ab", pago: "a", parte: 50 },
       { id: "f2", nombre: "Spotify", monto: 3900, cat: "suscripciones", medio: "credito", dia: 6, activo: true, ultimoMes: dia(1).slice(0, 7), de: "a", pago: "a" }],
     "gastos.ingresos": [{ id: "i1", ts: 1, monto: 1100000, concepto: "Sueldo", fecha: dia(1), de: "a" }, { id: "i2", ts: 2, monto: 980000, concepto: "Sueldo", fecha: dia(2), de: "b" }, { id: "p:c1", ts: 9003, monto: 45000, concepto: "Juan Pérez", fecha: dia(h - 1), hora: "11:20", origen: "Mercado Pago", de: "a", auto: true }],
     // settled two and three months ago, so they do not move this month's balance
     "gastos.pagos": [{ id: "pg1", ts: 1, de: "b", monto: 260000, fecha: dia(27, -2) }, { id: "pg2", ts: 2, de: "a", monto: 260000, fecha: dia(26, -3) }],
-    "gastos.metas": [{ id: "m1", ts: 1, nombre: "Vacaciones en la costa", objetivo: 1800000, fecha: `${hoy.getFullYear() + 1}-07-15` }, { id: "m2", ts: 2, nombre: "Lavarropas", objetivo: 750000 }],
-    "gastos.aportes": [["m1", "a", 300000, 5, -2], ["m1", "b", 250000, 6, -2], ["m1", "a", 180000, 5, -1], ["m1", "b", 200000, 8, -1], ["m2", "b", 220000, 12, -1], ["m2", "a", 110000, 4, 0]]
+    "gastos.metas": [{ id: "m1", ts: 1, nombre: "Vacaciones en la costa", objetivo: 1800000, fecha: `${hoy.getFullYear() + 1}-07-15` }, { id: "m2", ts: 2, nombre: "Lavarropas", objetivo: 750000 }, { id: "m3", ts: 3, nombre: "Viaje a Brasil", objetivo: 3000, moneda: "USD" }],
+    "gastos.tarjetas": [{ id: "t1", ts: 1, nombre: "Visa Galicia", de: "a", cierre: sumar(-6).dia, vence: sumar(5).dia, ultimos: "4821", pagados: [-26, -57].map(n => sumar(n).iso.slice(0, 7)) }, { id: "t2", ts: 1, nombre: "Mastercard", de: "b", cierre: sumar(9).dia, vence: sumar(19).dia, pagados: [] }],
+    "gastos.viajes": [{ id: "v1", ts: 1, nombre: "Mar del Plata", desde: sumar(-3).iso, hasta: sumar(2).iso, presupuesto: 250000 }],
+    "gastos.comentarios": [{ id: "k1", gasto: coto, de: "a", texto: "Compré para toda la semana.", ts: hoy.getTime() - 5 * 36e5 }, { id: "k2", gasto: coto, de: "b", texto: "¿Trajiste café? No queda.", ts: hoy.getTime() - 4 * 36e5 }],
+    "gastos.aportes": [["m1", "a", 300000, 5, -2], ["m1", "b", 250000, 6, -2], ["m1", "a", 180000, 5, -1], ["m1", "b", 200000, 8, -1], ["m2", "b", 220000, 12, -1], ["m2", "a", 110000, 4, 0], ["m3", "a", 400, 6, -1], ["m3", "b", 250, 7, 0]]
       .map(([meta, de, monto, d, mes], i) => ({ id: `ap${i}`, ts: i, meta, de, monto, fecha: dia(d, mes) })),
     "gastos.ultimaCopia": String(hoy.getTime() - 3 * 864e5),
     "gastos.instalarCerrado": "1",

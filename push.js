@@ -8,6 +8,8 @@ export function pedidosPara(filas, { gastos, presupuestos, etiqueta = id => id, 
   const nuevos = comp.filter(f => !f.datos.fijoId && ahora.getTime() - f.datos.ts < 2 * 864e5);
   if (nuevos.length > 3) out.push({ tipo: "varios", n: Math.min(999, nuevos.length) });
   else for (const f of nuevos) out.push({ tipo: "gasto", id: f.id });
+  // Comments of the last two days, all of them: each one is a different thing said.
+  for (const f of filas) if (f.tabla === "comentarios" && !f.borrado && ahora.getTime() - f.datos.ts < 2 * 864e5) out.push({ tipo: "comentario", id: f.id });
   const y = ahora.getFullYear(), m = ahora.getMonth(), mes = `${y}-${String(m + 1).padStart(2, "0")}`;
   if (comp.some(f => f.datos.fecha?.startsWith(mes))) {
     const r = resumen(movimientosDelMes(vista(gastos, "ab"), y, m), y, m, ahora), lim = limitesDe(presupuestos, "ab"), porCat = Object.fromEntries(r.porCat);
