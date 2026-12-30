@@ -7,6 +7,9 @@ import { $, el, icono, ic, fmt, inputFmt, hoyIso, fechaCorta, say, cerrar, hoja,
 import { V, yo, pareja, nombre, nombrePareja, tuPareja, av, etiqueta, miParte, etiquetaCat, medida, estadoDe, aplicarFijos, sinIngresos, faltaIngreso, ingresosDel, borrarDe, grande, seccion } from "./comun.js";
 import * as nube from "./nube.js";
 
+// This app's own server. The key is the public one, meant to ship with the app; another server can be set under "Usar otro servidor".
+const SERVIDOR = { url: "https://cfrzvreojiqnjctbgvgl.supabase.co", clave: "sb_publishable_KVBifnhTHuBHi1nYlmJfwQ_PoIs1H9n" };
+
 let ir = () => {}, render = () => {}, recibir = () => [];
 export const conectar = o => { ({ ir, render, recibir } = o); };
 // On wide screens a page is two columns; on the phone the same pieces follow one another.
@@ -363,7 +366,7 @@ export function hojaNube() {
         formulario(conEspera(async () => { await nube.unirse(cod.value); hojaNube(); render(); say("Listo, ya comparten los gastos."); }, err), campo("Tengo un código", cod), enviar("Unirme")),
         boton("Usar otra cuenta", async () => { await nube.salir(); hojaNube(); }, "btn soft ancho")];
     }
-    const url = entrada({ value: N.url ?? "", placeholder: "https://….supabase.co", inputMode: "url", autocapitalize: "off" }), clave = entrada({ value: N.clave ?? "", placeholder: "sb_publishable_…", autocapitalize: "off" });
+    const url = entrada({ value: N.url || SERVIDOR.url, placeholder: "https://….supabase.co", inputMode: "url", autocapitalize: "off" }), clave = entrada({ value: N.clave || SERVIDOR.clave, placeholder: "sb_publishable_…", autocapitalize: "off" });
     const mail = entrada({ value: N.mail ?? "", type: "email", autocomplete: "username", placeholder: "vos@mail.com" }), pass = entrada({ type: "password", autocomplete: "current-password", placeholder: "8 letras o más" });
     let nueva = false;
     const accion = async () => {
@@ -373,9 +376,10 @@ export function hojaNube() {
       else await nube.entrar(mail.value, pass.value);
       hojaNube(); render();
     };
-    return [el("p", "sub", "Es opcional. Hace falta un servidor propio y gratuito, que se crea una sola vez: los pasos están en supabase/LEEME.md, dentro del proyecto. Sin esto, la app funciona igual en este teléfono."),
-      formulario(e => { nueva = e.submitter?.dataset.nueva === "1"; conEspera(accion, err)(e); }, campo("Dirección del servidor", url), campo("Clave pública", clave), campo("Mail", mail), campo("Contraseña", pass), err, enviar("Entrar"),
-        (() => { const b = enviar("Crear cuenta"); b.className = "btn soft ancho"; b.dataset.nueva = "1"; return b; })())];
+    return [el("p", "sub", "Creá tu cuenta con un mail y una contraseña. Después, tu pareja crea la suya en su teléfono y se une con un código que le pasás vos. Es opcional: sin esto, la app funciona igual en este teléfono."),
+      formulario(e => { nueva = e.submitter?.dataset.nueva === "1"; conEspera(accion, err)(e); }, campo("Mail", mail), campo("Contraseña", pass), err, enviar("Entrar"),
+        (() => { const b = enviar("Crear cuenta"); b.className = "btn soft ancho"; b.dataset.nueva = "1"; return b; })(),
+        el("details", "avanzado", el("summary", null, "Usar otro servidor"), campo("Dirección del servidor", url), campo("Clave pública", clave)))];
   });
 }
 
