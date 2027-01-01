@@ -28,7 +28,7 @@ export function resumenesDe(t, gastos) {
   for (const g of gastos) {
     if (g.tarjeta !== t.id) continue;
     const n = g.cuotas > 1 ? g.cuotas : 1, k0 = mesDelResumen(t, g.fecha);
-    for (let i = 0; i < n; i++) {
+    for (let i = n > 1 ? g.previas || 0 : 0; i < n; i++) {
       const k = mesMas(k0, i), monto = n > 1 ? parteCuota(g.monto, n, i) : g.monto;
       if (!out.has(k)) out.set(k, []);
       out.get(k).push({ ...g, monto, cuota: n > 1 ? i + 1 : 0 });

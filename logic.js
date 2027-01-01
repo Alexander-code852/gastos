@@ -72,7 +72,7 @@ export function movimientosDelMes(gastos, y, m) {
     const [gy, gm, gd] = g.fecha.split("-").map(Number);
     const n = g.cuotas > 1 ? g.cuotas : 1;
     const k = (y - gy) * 12 + (m + 1 - gm);
-    if (k < 0 || k >= n) continue;
+    if (k < (g.previas || 0) || k >= n) continue; // the ones already paid when it was loaded do not count
     const entero = n > 1 ? parteCuota(g.monto, n, k) : g.monto;
     out.push({
       ...g,
@@ -130,7 +130,8 @@ export function leerBackup(obj) {
       ts: Number.isFinite(g.ts) ? g.ts : Date.now(),
     };
     if (typeof g.fijoId === "string" && g.fijoId) out.fijoId = g.fijoId;
-    for (const k of ["tarjeta", "viaje"]) if (typeof g[k] === "string" && g[k]) out[k] = g[k].slice(0, 60);
+    if (Number.isInteger(g.previas) && g.previas > 0 && g.previas < cuotas) out.previas = g.previas;
+    for (const k of ["tarjeta", "viaje", "cuenta"]) if (typeof g[k] === "string" && g[k]) out[k] = g[k].slice(0, 60);
     Object.assign(out, leerReparto(g));
     if (puedeSerPrivado(g)) out.privado = true;
     if (g.auto === true) out.auto = true;
@@ -182,7 +183,7 @@ export function leerBackup(obj) {
         concepto: String(x.concepto ?? "").slice(0, 40) || "Ingreso",
         fecha: x.fecha,
         ts: Number.isFinite(x.ts) ? x.ts : Date.now(),
-        ...(x.auto === true ? { auto: true } : {}), ...Object.fromEntries(["origen", "hora"].filter(k => typeof x[k] === "string" && x[k]).map(k => [k, x[k].slice(0, 40)])),
+        ...(x.auto === true ? { auto: true } : {}), ...Object.fromEntries(["origen", "hora"].filter(k => typeof x[k] === "string" && x[k]).map(k => [k, x[k].slice(0, 40)])), ...(typeof x.cuenta === "string" && x.cuenta ? { cuenta: x.cuenta.slice(0, 60) } : {}),
         ...(esPersona(x.de) ? { de: x.de, ...(x.privado === true ? { privado: true } : {}) } : {}),
       };
     });
@@ -220,6 +221,7 @@ function leerPareja(obj, limites) {
     comentarios: lista("comentarios").filter(c => esPersona(c.de) && typeof c.gasto === "string" && typeof c.texto === "string" && c.texto).map(c => ({ ...c, texto: c.texto.slice(0, 300) })),
     ajustes: [...(h ? [{ id: "hogar", ...leerHogar(h), ...sello(h) }] : []),
       ...lista("ajustes").filter(x => x.id === "atajo" && leerEnlaceAtajo(x.url)).map(x => ({ id: "atajo", url: leerEnlaceAtajo(x.url), ...sello(x) })),
+      ...lista("ajustes").map(leerExtra).filter(Boolean),
       ...lista("ajustes").filter(x => x.id === "persona|a" || x.id === "persona|b").map(x => ({ id: x.id, ...leerPersona(x), ...sello(x) }))],
   };
 }
@@ -659,7 +661,7 @@ export function saldo(gastos, pagos, y, m) {
   for (const g of gastos) {
     if (g.de === g.pago) continue;
     const [gy, gm] = g.fecha.split("-").map(Number), t0 = gy * 12 + gm - 1, n = g.cuotas > 1 ? g.cuotas : 1;
-    for (let k = 0; k < n && t0 + k <= t; k++) {
+    for (let k = n > 1 ? g.previas || 0 : 0; k < n && t0 + k <= t; k++) {
       const v = adelanto({ ...g, monto: n > 1 ? parteCuota(g.monto, n, k) : g.monto });
       if (t0 + k < t) anterior += v; else if (g.de === "ab") compartido += v; else ajeno += v;
     }
@@ -719,7 +721,7 @@ export function intercambiarPersonas(col) {
   const out = {};
   for (const [tabla, lista] of Object.entries(col)) {
     out[tabla] = tabla === "presupuestos" || tabla === "reglas" ? lista.map(conId)
-      : tabla === "ajustes" ? lista.map(h => h.id.startsWith("persona|") ? { ...h, id: `persona|${inv(h.id.slice(8))}` } : h.id === "hogar" ? { ...h, nombres: { a: h.nombres.b, b: h.nombres.a }, division: 100 - h.division } : h)
+      : tabla === "ajustes" ? lista.map(h => h.id.startsWith("persona|") ? { ...h, id: `persona|${inv(h.id.slice(8))}` } : h.id.startsWith("plan|") ? { ...h, id: `plan|${inv(h.id.slice(5))}` } : /^(cuenta|traspaso|compra)\|/.test(h.id) ? reg(h) : h.id === "hogar" ? { ...h, nombres: { a: h.nombres.b, b: h.nombres.a }, division: 100 - h.division } : h)
       : lista.map(reg);
   }
   return out;
@@ -731,4 +733,17 @@ export function intercambiarPersonas(col) {
 export function fijosParaAnotar(fijos, gastos, borrados = {}, hoy = new Date(), parteDelMes = () => null) {
   const r = fijosPendientes(fijos, hoy), ids = new Set(gastos.map(g => g.id));
   return { fijos: r.fijos, gastos: r.gastos.filter(g => !ids.has(g.id) && !(g.id in borrados)).map(g => ({ ...g, ...(g.porIngresos ? { parte: parteDelMes(Number(g.fecha.slice(0, 4)), g.fecha.slice(5, 7) - 1) ?? 50 } : {}), actualizado: Date.parse(`${g.fecha}T12:00:00Z`) })) };
+}
+
+/* ---------- accounts, transfers, shopping list and payday (see plata.js) ---------- */
+export const TIPOS_CUENTA = [["banco", "Banco"], ["mp", "Mercado Pago"], ["efectivo", "Efectivo"], ["dolares", "Dólares"]];
+const numero = v => typeof v === "number" && Number.isFinite(v), fecha = f => /^\d{4}-\d{2}-\d{2}$/.test(f ?? "");
+// A record of these from a file, or null when it makes no sense.
+export function leerExtra(x) {
+  const [tipo] = String(x?.id).split("|"), dueno = ["a", "b", "ab"].includes(x?.de);
+  if (tipo === "cuenta") return dueno && numero(x.saldo) && positivo(x.desde) && TIPOS_CUENTA.some(([t]) => t === x.tipo) ? { ...x, nombre: String(x.nombre ?? "").slice(0, 30) || "Cuenta" } : null;
+  if (tipo === "traspaso") return positivo(x.monto) && fecha(x.fecha) && (x.sale || x.entra) ? x : null;
+  if (tipo === "compra") return typeof x.texto === "string" && x.texto ? { ...x, texto: x.texto.slice(0, 60) } : null;
+  if (tipo === "plan") return /^plan\|[ab]$/.test(x.id) && Number.isInteger(x.cobro) && x.cobro >= 1 && x.cobro <= 31 ? x : null;
+  return null;
 }

@@ -1,10 +1,13 @@
 // Credit cards and what is due: the cards page, the "Lo que vence" list and paying something by hand.
-import { CAT, parseMonto, parteIngresos } from "./logic.js";
-import { vencimientos, resumenesDe, resumenesPorVenir, sinTarjeta, gastoDeFijo, mesDe, mesDelResumen, diaDe } from "./calculos.js";
+import { CAT, parseMonto, parteIngresos, parteCuota } from "./logic.js";
+import { vencimientos, resumenesDe, resumenesPorVenir, sinTarjeta, gastoDeFijo, mesMas, mesDe, mesDelResumen, diaDe } from "./calculos.js";
 import { S, ahora, guardar } from "./almacen.js";
 import { el, icono, ic, fmt, inputFmt, hoyIso, fechaCorta, say, hoja, mesAnio, mes } from "./ui.js";
-import { yo, pareja, nombrePareja, tuPareja, av, conTarjeta, grande, seccion } from "./comun.js";
+import { yo, pareja, nombrePareja, tuPareja, av, conTarjeta, grande, seccion, quien } from "./comun.js";
 import { campo, entrada, formulario, boton, enviar, alerta, grupo, cerrarHoja, revisar } from "./formulario.js";
+
+import { nuevoGasto, editarGasto as abrirGasto } from "./cargar.js";
+import { cuentasDe } from "./cuentas.js";
 
 const tarjeta = id => S.tarjetas.find(t => t.id === id);
 const deshacer = d => [["Deshacer", d]];
@@ -36,7 +39,10 @@ export function hojaPagar(v) {
         if (!revisar(err, [isNaN(m), "Escribí cuánto se pagó.", monto])) return;
         const fe = fecha.value || hoyIso(), parte = f.porIngresos ? parteIngresos(S.ingresos, +fe.slice(0, 4), fe.slice(5, 7) - 1).parte ?? 50 : f.parte;
         const g = conTarjeta(gastoDeFijo(f, v.mes, { monto: m, fecha: fe, pago, parte })), d = guardar({ gastos: [...S.gastos.filter(x => x.id !== g.id), g] });
-        if (d) { cerrarHoja(); say(`${f.nombre} pagado: ${fmt(m)}.`, "", deshacer(d)); }
+        if (!d) return;
+        cerrarHoja();
+        const pct = Math.round((m - f.monto) / f.monto * 100), nuevo = () => { const x = guardar({ fijos: S.fijos.map(y => y.id === f.id ? { ...y, monto: m } : y) }); if (x) say(`${f.nombre} queda en ${fmt(m)} por mes.`, "", deshacer(x)); };
+        say(`${f.nombre} pagado: ${fmt(m)}.${pct >= 1 ? ` Subió ${pct} %.` : pct <= -1 ? ` Bajó ${-pct} %.` : ""}`, "", [...(m !== f.monto ? [["Usar este monto", nuevo]] : []), ...deshacer(d)]);
       }, el("div", "par", campo("Cuánto fue", monto), campo("Cuándo", fecha)), grupo("¿Quién lo pagó?", () => [[yo(), "Yo"], [pareja(), nombrePareja()]], () => pago, p => { pago = p; }), err, enviar("Marcar como pagado")),
       boton("Ya lo cargué aparte", () => {
         const d = guardar({ fijos: S.fijos.map(x => x.id === f.id ? { ...x, saltados: [...(x.saltados ?? []), v.mes].slice(-24) } : x) });
@@ -48,17 +54,41 @@ export function hojaPagar(v) {
 /* ---------- Tarjetas ---------- */
 const describir = (t, r) => r ? `${r.vence < hoyIso() ? "Venció" : "Vence"} el ${fechaCorta(r.vence)} · ${r.cierra < hoyIso() ? "cerró" : "cierra"} el ${fechaCorta(r.cierra)}` : `Cierra el día ${t.cierre} y vence el ${t.vence}`;
 export function paginaTarjetas() {
-  const lista = [...S.tarjetas].sort((a, b) => (a.de !== yo()) - (b.de !== yo()) || a.nombre.localeCompare(b.nombre)), con = lista.map(t => [t, resumenesPorVenir(t, S.gastos, ahora())]), total = con.reduce((s, [, rs]) => s + (rs[0]?.total ?? 0), 0);
+  const q = quien(), lista = S.tarjetas.filter(t => q === "todos" || q === "ab" || t.de === q).sort((a, b) => (a.de !== yo()) - (b.de !== yo()) || a.nombre.localeCompare(b.nombre)), con = lista.map(t => [t, resumenesPorVenir(t, S.gastos, ahora())]), total = con.reduce((s, [, rs]) => s + (rs[0]?.total ?? 0), 0);
   return [
     con.length ? el("div", "card ajusta", el("div", "lbl", con.length === 1 ? "En el próximo resumen" : "Entre los próximos resúmenes"), grande(total), el("div", "sub", "Consumos y cuotas cargados en la app. No incluye impuestos ni intereses.")) : null,
     el("div", "metas-g", ...(con.length ? con.map(([t, rs]) => el("section", "card", { "aria-label": t.nombre }, el("button", "line", { onclick: () => hojaTarjeta(t.id) }, av(t.de), el("span", "grow", el("b", null, t.nombre), el("span", null, describir(t, rs[0]))), el("b", "num", fmt(rs[0]?.total ?? 0)), icono("chev")),
+      boton("Cargar una compra en cuotas", () => cargarCuotas(t), "btn soft ancho"),
       rs.length > 1 ? el("div", "sub despues", "Después: ", rs.slice(1, 4).map(r => `${nombreMes(r.k)} ${fmt(r.total)}`).join(" · ")) : null))
       : [el("div", "card", el("p", "empty", "Cargá tus tarjetas con el día de cierre y el de vencimiento, y vas a ver cuánto viene en cada resumen, con las cuotas incluidas."))])),
     boton("Agregar una tarjeta", () => editarTarjeta())];
 }
-function marcar(t, k, si) {
-  const d = guardar({ tarjetas: S.tarjetas.map(x => x.id === t.id ? { ...x, pagados: si ? [...new Set([...(x.pagados ?? []), k])].slice(-36) : (x.pagados ?? []).filter(m => m !== k) } : x) });
-  if (d) say(si ? `Resumen de ${nombreMes(k)} pagado. No se anota otro gasto: los consumos ya están cargados.` : `El resumen de ${nombreMes(k)} vuelve a figurar por pagar.`, "", deshacer(d));
+function marcar(t, k, si, pago) {
+  const id = `traspaso|${t.id}:${k}`, otros = S.ajustes.filter(x => x.id !== id), mueve = si && pago?.cuenta ? [...otros, { id, ts: Date.now(), fecha: hoyIso(), sale: pago.cuenta.id, monto: pago.monto, tarjeta: t.id, mes: k, ...(pago.cuenta.privado ? { privado: true } : {}) }] : otros;
+  const d = guardar({ ...(mueve.length !== S.ajustes.length || si && pago?.cuenta ? { ajustes: mueve } : {}), tarjetas: S.tarjetas.map(x => x.id === t.id ? { ...x, pagados: si ? [...new Set([...(x.pagados ?? []), k])].slice(-36) : (x.pagados ?? []).filter(m => m !== k) } : x) });
+  if (d) say(si ? `Resumen de ${nombreMes(k)} pagado${pago?.cuenta ? `: salieron ${fmt(pago.monto)} de ${pago.cuenta.nombre}` : ""}. No se anota otro gasto: los consumos ya están cargados.` : `El resumen de ${nombreMes(k)} vuelve a figurar por pagar.`, "", deshacer(d));
+}
+// With accounts loaded, paying a statement takes the money out of one. What was paid can differ: taxes, interest, or only a part.
+function pagarResumen(t, r) {
+  const posibles = cuentasDe("debito", t.de);
+  if (!posibles.length) { marcar(t, r.k, true); return; }
+  let cuenta = posibles[0];
+  hoja(`Pagar ${t.nombre}`, () => {
+    const i = entrada({ inputMode: "decimal", value: inputFmt(r.total) }), err = alerta();
+    return [formulario(() => {
+      const m = parseMonto(i.value);
+      if (!revisar(err, [isNaN(m), "Escribí cuánto pagaste.", i])) return;
+      cerrarHoja(); marcar(t, r.k, true, { cuenta, monto: m });
+    }, campo("Cuánto pagaste", i, `En la app hay ${fmt(r.total)} cargados. El banco suele sumar impuestos.`), grupo("Sale de", () => posibles.map(c => [c.id, icono(c.tipo), c.nombre]), () => cuenta.id, v => { cuenta = posibles.find(c => c.id === v); }), err, enviar("Marcar como pagado"))];
+  });
+}
+// Purchases in installments that are still being paid, with how far each one is.
+function enCuotas(t) {
+  const k = mesDe(ahora()), lista = S.gastos.filter(g => g.tarjeta === t.id && g.cuotas > 1).map(g => {
+    const k0 = mesDelResumen(t, g.fecha), pagas = Math.max(g.previas ?? 0, Array.from({ length: g.cuotas }, (_, i) => mesMas(k0, i)).filter(m => m < k || t.pagados?.includes(m)).length);
+    return { g, pagas, cuota: parteCuota(g.monto, g.cuotas, 0), falta: Math.round(Array.from({ length: g.cuotas - pagas }, (_, i) => parteCuota(g.monto, g.cuotas, pagas + i)).reduce((a, b) => a + b, 0) * 100) / 100 };
+  }).filter(x => x.pagas < x.g.cuotas).sort((a, b) => b.falta - a.falta);
+  return lista.length ? [seccion("Compras en cuotas", `faltan ${fmt(lista.reduce((s, x) => s + x.falta, 0))}`), el("div", "list", ...lista.map(({ g, pagas, cuota, falta }) => el("button", "cat", { onclick: () => editarGasto(g.id) }, el("div", null, el("span", null, g.nota || CAT[g.cat]?.label || "Compra"), el("span", "num", fmt(cuota))), el("div", "track", el("b", null, { style: { width: `${pagas / g.cuotas * 100}%`, background: "var(--yo)" } })), el("div", "sub", { style: { marginTop: "7px" } }, `${pagas ? `Pagaste ${pagas} de ${g.cuotas}` : `${g.cuotas} cuotas, ninguna paga`} · faltan ${fmt(falta)}`))))] : [];
 }
 export function hojaTarjeta(id) {
   if (!tarjeta(id)) return;
@@ -68,7 +98,9 @@ export function hojaTarjeta(id) {
     const todos = resumenesDe(t, S.gastos), rs = resumenesPorVenir(t, S.gastos, ahora()), r = rs[0], sueltos = sinTarjeta(S.gastos, t), pagados = todos.filter(x => x.pagado).slice(-3).reverse();
     return [
       el("div", "card ajusta", el("div", "lbl", r ? `Resumen de ${nombreMes(r.k)}` : "Próximo resumen", ` · ${t.de === yo() ? "tuya" : `de ${tuPareja()}`}`), grande(r?.total ?? 0, "s"), el("div", "sub", describir(t, r)), t.de === yo() ? null : el("div", "sub", ajenas),
-        r ? el("button", "btn ancho", { style: { marginTop: "14px" }, onclick: () => marcar(t, r.k, true) }, "Marcar como pagado") : null),
+        r ? el("button", "btn ancho", { style: { marginTop: "14px" }, onclick: () => pagarResumen(t, r) }, "Marcar como pagado") : null,
+        boton("Cargar una compra en cuotas", () => cargarCuotas(t), "btn soft ancho")),
+      ...enCuotas(t),
       sueltos.length ? el("div", "card", el("p", "sub", { style: { marginBottom: "12px" } }, `Hay ${sueltos.length === 1 ? "1 gasto" : `${sueltos.length} gastos`} con crédito sin tarjeta asignada.`), boton(`Sumar${sueltos.length === 1 ? "lo" : "los"} a ${t.nombre}`, () => {
         const ids = new Set(sueltos.map(g => g.id)), d = guardar({ gastos: S.gastos.map(g => ids.has(g.id) ? { ...g, tarjeta: t.id } : g) });
         if (d) say(sueltos.length === 1 ? "Sumaste 1 gasto." : `Sumaste ${sueltos.length} gastos.`, "", deshacer(d));
@@ -82,6 +114,9 @@ export function hojaTarjeta(id) {
       }, "btn soft ancho peligro"))];
   });
 }
+const editarGasto = id => { cerrarYa(); abrirGasto(id); };
+const cerrarYa = () => document.getElementById("hoja").close();
+function cargarCuotas(t) { if (document.getElementById("hoja").open) cerrarYa(); nuevoGasto({ medio: "credito", de: t.de, pago: t.de, tarjeta: t.id, tarjetaManual: true, cuotas: 3, cajon: "mediosBox" }); }
 export function editarTarjeta(t) {
   let de = t?.de ?? yo();
   hoja(t ? "Editar la tarjeta" : "Nueva tarjeta", () => {
@@ -99,7 +134,8 @@ export function editarTarjeta(t) {
 }
 // For the + panel: the cards of whoever pays, and the statement a purchase falls in.
 export const tarjetasDe = p => S.tarjetas.filter(t => t.de === p).sort((a, b) => a.nombre.localeCompare(b.nombre));
-export function enQueResumen(id, fecha) {
+// `previas`: installments already paid, so it is the statement of the next one.
+export function enQueResumen(id, fecha, previas = 0) {
   const t = tarjeta(id);
-  return t ? `Entra en el resumen que vence el ${fechaCorta(diaDe(mesDelResumen(t, fecha), t.vence))}.` : "";
+  return t ? `Entra en el resumen que vence el ${fechaCorta(diaDe(mesMas(mesDelResumen(t, fecha), previas), t.vence))}.` : "";
 }

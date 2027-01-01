@@ -560,3 +560,8 @@ test("volver privado algo compartido lo borra del otro teléfono, aunque lo haya
   await a.sincronizar(); await b.sincronizar();
   assert.equal(b.ver("p"), 1);
 });
+
+test("una cuenta privada no sale del teléfono; una visible y la lista de compras sí", () => {
+  const ajustes = [{ id: "cuenta|1", privado: true }, { id: "cuenta|2" }, { id: "compra|1" }], r = marcarCambios({ ajustes: [] }, { ajustes }, metaVacia());
+  assert.deepEqual(Object.keys((r.meta ?? r).sucios.ajustes ?? {}).sort(), ["compra|1", "cuenta|2"]);
+});

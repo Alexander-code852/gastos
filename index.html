@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Gastos de a dos</title>
 <meta name="description" content="Los gastos de cada uno, los compartidos y quién le debe a quién">
-<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0d0f13" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1014" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -28,7 +28,6 @@
 <!-- Each page is drawn by app.js into #pagina; only the search box is fixed, so typing never loses focus. -->
 <header class="hd" id="cabecera"></header>
 <main class="wrap">
-  <div id="filtroBox" hidden></div>
   <label class="search" id="buscarBox" hidden>
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
     <input type="search" id="buscar" placeholder="Buscar en todos los meses" aria-label="Buscar gastos por nota, categoría o medio de pago, en todos los meses" autocomplete="off" enterkeyhint="search">
@@ -41,11 +40,10 @@
   <button type="button" data-go="inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></svg>Inicio</button>
   <button type="button" data-go="gastos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7h11M8 12h11M8 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01"/></svg>Gastos<span class="dot" id="punto" hidden></span></button>
   <button type="button" class="plus" id="mas" aria-label="Agregar un gasto o un ingreso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="solo-ancho">Agregar</span></button>
-  <button type="button" data-go="compartido"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="9" r="3.2"/><circle cx="16.5" cy="10" r="2.6"/><path d="M3.5 19c.6-3 2.7-4.6 5.5-4.6s4.9 1.6 5.5 4.6M15.5 15c2.500 0 4.300 1.300 5 3.800"/></svg>Compartido</button>
-  <button type="button" data-go="meses"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-7"/></svg>Meses</button>
-  <!-- only with a side bar; on the phone these are reached from Ajustes -->
-  <button type="button" class="solo-ancho" data-go="metas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4M6 4.500h11l-2.500 3.700L17 12H6"/></svg>Metas</button>
-  <button type="button" class="solo-ancho" data-go="presupuestos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM12 4v8l6 4"/></svg>Límites</button>
+  <button type="button" data-go="compartido"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7ZM2.500 20c0-4 3-6 6.500-6s6.500 2 6.500 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2.300.8 3.500 2.700 3.500 5.500"/></svg>De a dos</button>
+  <button type="button" data-go="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5.500h12a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7.500a2 2 0 0 1 2-2ZM4 10.500h16M8 3.500v4M16 3.500v4"/></svg>Plan</button>
+  <!-- only with a side bar; on the phone these are reached from Inicio -->
+  <button type="button" class="solo-ancho" data-go="cuentas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 9 8-5 8 5zM6 9v8M10 9v8M14 9v8M18 9v8M4 20h16"/></svg>Cuentas</button>
   <button type="button" class="solo-ancho" data-go="ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h8M17 7h2M5 17h2M11 17h8M15 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5ZM9 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5Z"/></svg>Ajustes</button>
 </nav>
 
@@ -57,6 +55,7 @@
       <div class="seg" id="modo" role="radiogroup" aria-label="Tipo de movimiento">
         <button type="button" role="radio" data-modo="gasto">Gasto</button>
         <button type="button" role="radio" data-modo="ingreso">Ingreso</button>
+        <button type="button" role="radio" data-modo="traspaso">Traspaso</button>
       </div>
       <button class="x" id="nuevoClose" type="button" aria-label="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
@@ -65,66 +64,75 @@
         <div class="monto-row"><button type="button" class="moneda" id="moneda">$</button><input id="monto" inputmode="none" autocomplete="off" placeholder="0" aria-describedby="montoCalc formErr"></div>
         <p class="monto-calc" id="montoCalc" aria-live="polite"></p>
         <p class="form-err" id="formErr" role="alert" hidden>Escribí un monto mayor a cero, por ejemplo 1500 o 1.500,50.</p>
-        <div class="notas"><button type="button" class="note" id="notaBtn" aria-expanded="false" aria-controls="detalle"></button><button type="button" class="note foto" id="fotoBtn" aria-label="Leer la foto de un ticket"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.500A1.500 1.500 0 0 1 5.500 7H8l1.500-2.500h5L16 7h2.500A1.500 1.500 0 0 1 20 8.500v9a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 17.500ZM15.300 12.700a3.300 3.300 0 1 1-6.600 0 3.300 3.300 0 0 1 6.600 0Z"/></svg></button></div>
+        <p class="sub" id="quedan" aria-live="polite"></p>
       </div>
       <div id="usdRow" class="usd-row" hidden>
         <div class="chips one-row" id="casas" role="radiogroup" aria-label="Cotización del dólar"></div>
         <label class="cotiz"><span>1 US$ = $</span><input id="cotiz" inputmode="decimal" autocomplete="off" aria-label="Cotización en pesos por dólar"></label>
       </div>
       <div id="aviso" class="original" hidden></div>
-      <div id="detalle" class="detalle" hidden>
-        <input id="nota" class="inp" maxlength="80" autocomplete="off" list="notasList" aria-describedby="catAuto">
-        <datalist id="notasList"></datalist>
-        <p class="cat-auto" id="catAuto" aria-live="polite"></p>
-        <div class="solo-gasto">
-          <div class="mid-h"><span class="q" id="catsLbl">Categoría</span><button type="button" class="link" id="editarCats">Editar</button></div>
-          <div id="cats" class="cats-row" role="radiogroup" aria-labelledby="catsLbl"></div>
-          <label class="check"><input type="checkbox" id="esHormiga"> Es un gasto hormiga</label>
-        </div>
-      </div>
-      <div><span class="q" id="deLbl">¿De quién es?</span><div class="who" id="de" role="radiogroup" aria-labelledby="deLbl"></div>
-        <button type="button" class="chip privado" id="privado" aria-pressed="false" hidden></button>
-        <p class="sub ayuda" id="privadoTxt" hidden>No sale de este teléfono: no se comparte ni se guarda en el servidor. Queda en tus copias de seguridad.</p>
-      </div>
-      <div class="solo-gasto"><span class="q" id="pagoLbl">¿Quién pagó?</span>
-        <div class="chips"><div class="chips" id="pago" role="radiogroup" aria-labelledby="pagoLbl"></div><button type="button" class="chip medio" id="medioBtn" aria-expanded="false" aria-controls="mediosBox"></button></div>
-        <div id="mediosBox" class="mediosbox" hidden>
-          <div id="medios" class="chips" role="radiogroup" aria-label="Medio de pago"></div>
-          <div class="cuotas-row" id="cuotasRow" hidden>
-            <label for="cuotas">Cuotas</label>
-            <select id="cuotas" class="inp">
-              <option value="1">1 pago</option><option value="3">3 cuotas</option><option value="6">6 cuotas</option>
-              <option value="9">9 cuotas</option><option value="12">12 cuotas</option><option value="18">18 cuotas</option>
-              <option value="24">24 cuotas</option>
-            </select>
-            <span class="sub" id="cuotaInfo"></span>
+      <div class="renglones">
+        <div class="renglon"><button type="button" class="abre-r" id="notaBtn" aria-expanded="false" aria-controls="detalle"></button>
+          <button type="button" class="foto" id="fotoBtn" aria-label="Leer la foto de un ticket"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.500A1.500 1.500 0 0 1 5.500 7H8l1.500-2.500h5L16 7h2.500A1.500 1.500 0 0 1 20 8.500v9a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 17.500ZM15.300 12.700a3.300 3.300 0 1 1-6.600 0 3.300 3.300 0 0 1 6.600 0Z"/></svg></button></div>
+        <div id="detalle" class="cajon" hidden>
+          <input id="nota" class="inp" maxlength="80" autocomplete="off" list="notasList" aria-describedby="catAuto">
+          <datalist id="notasList"></datalist>
+          <p class="cat-auto" id="catAuto" aria-live="polite"></p>
+          <div class="solo-gasto">
+            <div class="mid-h"><span class="q" id="catsLbl">Categoría</span><button type="button" class="link" id="editarCats">Editar</button></div>
+            <div id="cats" class="cats-row" role="radiogroup" aria-labelledby="catsLbl"></div>
+            <label class="check"><input type="checkbox" id="esHormiga"> Es un gasto hormiga</label>
           </div>
-          <div id="tarjetaRow" hidden><div id="tarjetas" class="chips" role="radiogroup" aria-label="Con qué tarjeta"></div><p class="sub ayuda" id="tarjetaTxt" aria-live="polite"></p></div>
         </div>
-      </div>
-      <div id="divideBox"><span class="q" id="divideLbl">¿Cómo se divide?</span>
-        <div class="chips" id="divide" role="radiogroup" aria-labelledby="divideLbl"></div>
-        <label class="slider" id="otroBox" hidden><input type="range" id="parte" min="0" max="100" step="5"><span id="parteTxt" class="num"></span></label>
-        <p class="sub ayuda" id="ingresosTxt" aria-live="polite" hidden></p>
+        <div class="renglon"><span class="rot" id="deLbl">Es de</span><div class="seg" id="de" role="radiogroup" aria-labelledby="deLbl"></div></div>
+        <div id="privadoBox"><button type="button" class="chip privado" id="privado" aria-pressed="false"></button>
+          <p class="sub ayuda" id="privadoTxt" hidden>No sale de este teléfono: no se comparte ni se guarda en el servidor. Queda en tus copias de seguridad.</p></div>
+        <button type="button" class="renglon" id="divideBtn" aria-expanded="false" aria-controls="divideBox"></button>
+        <div id="divideBox" class="cajon" hidden>
+          <div class="chips" id="divide" role="radiogroup" aria-label="Cómo se divide"></div>
+          <label class="slider" id="otroBox" hidden><input type="range" id="parte" min="0" max="100" step="5"><span id="parteTxt" class="num"></span></label>
+          <p class="sub ayuda" id="ingresosTxt" aria-live="polite" hidden></p>
+        </div>
+        <button type="button" class="renglon" id="medioBtn" aria-expanded="false" aria-controls="mediosBox"></button>
+        <div id="mediosBox" class="cajon" hidden>
+          <span class="q" id="pagoLbl">Quién pagó</span>
+          <div class="chips" id="pago" role="radiogroup" aria-labelledby="pagoLbl"></div>
+          <span class="q" id="mediosLbl">Con qué</span>
+          <div id="medios" class="chips" role="radiogroup" aria-labelledby="mediosLbl"></div>
+          <div id="tarjetaRow" hidden><span class="q" id="tarjLbl">Tarjeta</span><div id="tarjetas" class="chips" role="radiogroup" aria-labelledby="tarjLbl"></div><p class="sub ayuda" id="tarjetaTxt" aria-live="polite"></p></div>
+          <div id="cuotasRow" hidden>
+            <span class="q" id="cuotasLbl">Cuotas</span>
+            <div class="paso-row"><div class="paso"><button type="button" id="cuotasMenos" aria-label="Una cuota menos">−</button><input id="cuotas" inputmode="numeric" maxlength="2" autocomplete="off" value="1" aria-labelledby="cuotasLbl"><button type="button" id="cuotasMas" aria-label="Una cuota más">+</button></div>
+              <div class="chips one-row" id="cuotasChips"></div></div>
+            <div id="cuotasMas1" hidden>
+              <span class="q" id="montoEsLbl">El monto que escribiste es</span>
+              <div class="chips" id="montoEs" role="radiogroup" aria-labelledby="montoEsLbl"></div>
+              <span class="q" id="previasLbl">Cuotas que ya pagaste</span>
+              <div class="paso"><button type="button" id="previasMenos" aria-label="Una paga menos">−</button><input id="previas" inputmode="numeric" maxlength="2" autocomplete="off" value="0" aria-labelledby="previasLbl"><button type="button" id="previasMas" aria-label="Una paga más">+</button></div>
+            </div>
+            <p class="sub ayuda" id="cuotaInfo" aria-live="polite"></p>
+          </div>
+        </div>
+        <button type="button" class="renglon" id="cuentaBtn" aria-expanded="false" aria-controls="cuentaBox"></button>
+        <div id="cuentaBox" class="cajon" hidden><div id="cuentas" class="chips" role="radiogroup" aria-label="Cuenta"></div></div>
+        <button type="button" class="renglon" id="fechaBtn" aria-expanded="false" aria-controls="fechaBox"></button>
+        <div id="fechaBox" class="cajon" hidden>
+          <div class="chips" id="fechas" role="radiogroup" aria-label="Cuándo"></div>
+          <input id="fecha" class="inp" type="date" aria-label="Fecha" hidden>
+        </div>
+        <div id="viajeBox" class="cajon" hidden><span class="q" id="viajeLbl">Viaje o evento</span><div class="chips" id="viajes" role="radiogroup" aria-labelledby="viajeLbl"></div></div>
       </div>
       <p class="res" id="res" aria-live="polite" hidden></p>
-      <div><span class="q" id="fechaLbl">Cuándo</span>
-        <div class="chips" id="fechas" role="radiogroup" aria-labelledby="fechaLbl"></div>
-        <input id="fecha" class="inp" type="date" aria-label="Fecha" hidden>
-      </div>
-      <div id="viajeBox" hidden><span class="q" id="viajeLbl">Viaje o evento</span><div class="chips" id="viajes" role="radiogroup" aria-labelledby="viajeLbl"></div></div>
       <button class="btn soft ancho comentar" id="comentar" type="button" hidden></button>
       <button class="link peligro" id="borrarEste" type="button" hidden>Borrar</button>
     </div>
     <div class="nuevo-foot">
       <div class="keypad" id="keypad" role="group" aria-label="Teclado numérico">
-        <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
-        <button type="button" data-k="borrar" class="k-fn" aria-label="Borrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11v14H9l-6-7 6-7Z"/><path d="m12 9 5 6m0-6-5 6"/></svg></button>
-        <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
-        <button type="button" data-k="+" class="k-fn k-mas" aria-label="Más, para sumar otro monto">+</button>
         <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
-        <button type="button" data-k="," aria-label="Coma decimal">,</button><button type="button" data-k="0">0</button><button type="button" data-k="000" aria-label="Tres ceros">000</button>
-        <button type="button" data-k="listo" class="k-fn k-listo">Listo</button>
+        <button type="button" data-k="borrar" class="k-fn" aria-label="Borrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11v14H9l-6-7 6-7Z"/><path d="m12 9 5 6m0-6-5 6"/></svg></button>
+        <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button><button type="button" data-k="+" class="k-fn" aria-label="Más, para sumar otro monto">+</button>
+        <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button><button type="button" data-k="," class="k-fn" aria-label="Coma decimal">,</button>
+        <button type="button" data-k="000" aria-label="Tres ceros">000</button><button type="button" data-k="0">0</button><button type="button" data-k="listo" class="k-listo">Listo</button>
       </div>
       <div class="actions">
         <button class="go soft" id="repetirHoy" type="button" hidden>Repetir hoy</button>
