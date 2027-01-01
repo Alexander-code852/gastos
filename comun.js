@@ -1,6 +1,7 @@
 // What every screen needs to know: the month and the filter being looked at, who is who, and saving with its notices.
 import { CAT, MEDIO, otraPersona, parteDe, vista, vistaFijos, movimientosDelMes, resumen, saldo, limitesDe, avisoPresupuesto, estadoPresupuesto, porDia, fijosParaAnotar, parteIngresos } from "./logic.js";
-import { tarjetaPara, noLeidos } from "./calculos.js";
+import { tarjetaPara, noLeidos, mesMas } from "./calculos.js";
+import { cuentas, conMarca, medioDeIngreso } from "./plata.js";
 import { S, ahora, hogar, persona, guardar, pref, guardarPref, meta, leer } from "./almacen.js";
 import { $, el, icono, ic, fmt, pesos, usd, fechaCorta, hoyIso, mes, say, cerrar, hoja, deslizable } from "./ui.js";
 
@@ -90,7 +91,7 @@ const totales = (gastos, y, m) => {
 };
 // Budget warnings of the month the expense lands in: yours, and the shared ones if it is shared. Most serious first.
 export function avisos(antes, g) {
-  const [y, m] = g.fecha.split("-").map(Number), out = [];
+  const [y, m] = mesQueCuenta(g), out = [];
   for (const q of g.de === "ab" ? [S.yo, "ab"] : g.de === S.yo ? [S.yo] : []) {
     const p = limitesDe(S.presupuestos, q), a = totales(vista(antes, q), y, m - 1), d = totales(vista(S.gastos, q), y, m - 1), del = q === "ab" ? " compartido" : "";
     for (const [x, z, l, donde] of [[a.cat[g.cat] ?? 0, d.cat[g.cat] ?? 0, p.cat[g.cat], `en ${etiquetaCat(g.cat)}${del}`], [a.hormiga, d.hormiga, p.hormiga, `de gastos hormiga${del}`], [a.total, d.total, p.total, `del presupuesto${del || " del mes"}`]]) {
@@ -107,7 +108,15 @@ export function decir(ok, antes, g, acciones = []) {
 // The notice a private expense came from says the same as the expense, so it goes too.
 export const sinAviso = g => g.privado && S.pendientes.some(p => `p:${p.id}` === g.id) ? { pendientes: S.pendientes.filter(p => `p:${p.id}` !== g.id) } : {};
 // The credit card a purchase goes to, when it can be told without asking.
-export const conTarjeta = g => { const tarjeta = tarjetaPara(S.tarjetas, g); return tarjeta ? { ...g, tarjeta } : g; };
+// And the account the money comes out of, so it stays there whatever accounts are added or deleted later.
+export const conTarjeta = g => {
+  if (g.medio === "credito") { const tarjeta = tarjetaPara(S.tarjetas, g); return tarjeta ? { ...g, tarjeta } : g; }
+  const cuenta = g.cuenta ?? conMarca(cuentas(S), null, g.medio, g.pago);
+  return cuenta ? { ...g, cuenta } : g;
+};
+export const conCuenta = x => { const cuenta = x.cuenta ?? conMarca(cuentas(S), null, medioDeIngreso(x), x.de); return cuenta ? { ...x, cuenta } : x; };
+// The month an expense starts to count in: with installments already paid, the one of the next.
+const mesQueCuenta = g => mesMas(g.fecha.slice(0, 7), g.previas ?? 0).split("-").map(Number);
 export function guardarGasto(datos, id = null, conDeshacer = false) {
   const antes = S.gastos, previo = id && antes.find(g => g.id === id);
   // an expense deleted on the other phone meanwhile comes back with the edit
@@ -115,7 +124,7 @@ export function guardarGasto(datos, id = null, conDeshacer = false) {
   for (const k of Object.keys(g)) if (g[k] === undefined) delete g[k];
   const deshacer = guardar({ gastos: previo ? antes.map(x => x.id === id ? g : x) : [...antes, g], ...sinAviso(g) });
   if (!deshacer) return null;
-  const [y, m] = g.fecha.split("-").map(Number);
+  const [y, m] = mesQueCuenta(g);
   decir(id ? "Cambios guardados." : y !== V.y || m - 1 !== V.m ? `Guardado en ${mes(y, m - 1)} de ${y}.` : `Guardado: ${fmt(g.monto)} en ${etiquetaCat(g.cat)}.`, antes, g, conDeshacer ? [["Deshacer", deshacer]] : []);
   return g;
 }

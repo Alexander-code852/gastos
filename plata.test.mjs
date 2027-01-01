@@ -27,9 +27,9 @@ test("ingresos, pagos entre los dos y traspasos mueven las dos puntas", () => {
     ingresos: [{ id: "i", ts: despues, fecha: "2027-01-14", de: "a", monto: 70, concepto: "x" }, { id: "j", ts: despues, fecha: "2027-01-14", de: "a", monto: 5, concepto: "x", origen: "Mercado Pago" }], pagos: [{ id: "p", ts: despues, fecha: "2027-01-14", de: "b", monto: 200 }] });
   assert.deepEqual(["bco", "mp", "sol", "usd"].map(c => hay(S, c)), [1000 - 300 + 70 + 200, 300 - 150 + 5, 300, 101]);
 });
-test("una cuenta elegida a mano manda; si se borró, vuelve a la de siempre", () => {
+test("una cuenta elegida a mano manda; si ya no está, no se le descuenta a otra", () => {
   const S = base({ ajustes: [cta("bco", "banco", "a", 1000), cta("otro", "banco", "a", 1000, { desde: ayer + 1 })], gastos: [g({ cuenta: "cuenta|otro" }), g({ cuenta: "cuenta|nada", monto: 10 })] });
-  assert.equal(hay(S, "otro"), 0); assert.equal(hay(S, "bco"), 990);
+  assert.equal(hay(S, "otro"), 0); assert.equal(hay(S, "bco"), 1000);
 });
 test("el próximo cobro: por el sueldo anterior, por el día elegido, o a fin de mes", () => {
   const i = (de, fecha, monto, concepto) => ({ id: fecha + de, de, fecha, monto, concepto });
@@ -112,9 +112,32 @@ test("la copia conserva cuentas, cuotas previas y lista; y cambiar de lugar tamb
 
 test("un gasto de una cuenta que solo ve uno no se descuenta de otra en el teléfono de la pareja", () => {
   const visible = cta("bco", "banco", "a", 1000), oculta = cta("mia", "mp", "a", 500, { privado: true }), cuenta = conMarca([visible, oculta], null, "mp", "a");
-  assert.equal(conMarca([visible, oculta], null, "debito", "a"), undefined);
+  assert.equal(conMarca([visible, oculta], null, "debito", "a"), "cuenta|bco");
   const gastos = [g({ medio: "transferencia", cuenta: conMarca([visible, oculta], "cuenta|mia", "transferencia", "a"), monto: 100 }), g({ medio: "mp", cuenta, monto: 50 })];
   const mio = base({ ajustes: [visible, oculta], gastos }), suyo = base({ ajustes: [visible], gastos });
   assert.deepEqual([hay(mio, "bco"), hay(mio, "mia")], [1000, 350]);
   assert.equal(hay(suyo, "bco"), 1000);
+});
+
+const t0 = ayer - 9 * 864e5, dia = n => ({ ts: ayer - n * 864e5, fecha: `2027-01-${String(13 - n).padStart(2, "0")}` });
+test("ajustar, agregar o borrar una cuenta no mueve lo que ya salió de otra", () => {
+  const gs = [g({ ...dia(4), monto: 100 })], uno = cta("uno", "banco", "a", 1000, { desde: t0 }), dos = cta("dos", "banco", "a", 500, { desde: t0 + 1 });
+  assert.deepEqual([hay(base({ ajustes: [uno, dos], gastos: gs }), "uno"), hay(base({ ajustes: [uno, dos], gastos: gs }), "dos")], [900, 500]);
+  const S = base({ ajustes: [{ ...uno, saldo: 900, desde: ayer, creada: t0 }, dos], gastos: gs });
+  assert.deepEqual([hay(S, "uno"), hay(S, "dos")], [900, 500]);
+  assert.equal(hay(base({ ajustes: [{ ...uno, borrada: ayer }, dos], gastos: gs }), "dos"), 500);
+  assert.equal(hay(base({ ajustes: [{ ...uno, borrada: t0 + 5 }, dos], gastos: gs }), "dos"), 400);
+  const mp = cta("mp", "mp", "a", 1000, { desde: t0 }), tr = [g({ ...dia(4), medio: "transferencia", monto: 100 })];
+  assert.equal(hay(base({ ajustes: [mp, cta("bco", "banco", "a", 700)], gastos: tr }), "mp"), 900);
+});
+test("un traspaso desde una cuenta oculta se ve en la cuenta compartida de los dos teléfonos", () => {
+  const caja = cta("caja", "efectivo", "ab", 100), mia = cta("mia", "mp", "a", 500, { privado: true }), tr = { id: "traspaso|1", ts: despues, fecha: "2027-01-13", sale: "solo:cuenta|mia", entra: "cuenta|caja", monto: 50 };
+  const mio = base({ ajustes: [caja, mia, tr] });
+  assert.deepEqual([hay(mio, "caja"), hay(mio, "mia")], [150, 450]);
+  assert.equal(hay(base({ ajustes: [caja, tr] }), "caja"), 150);
+});
+test("hacer fijo lo que se cargaba a mano no lo cuenta dos veces", () => {
+  const gastos = [1, 2, 3].map(i => g({ nota: "Alquiler", monto: 300, medio: "transferencia", fecha: `2026-${13 - i}-03` })), ingresos = [1, 2, 3].map(i => ({ id: "i" + i, de: "a", monto: 1000, concepto: "Sueldo", fecha: `2026-${13 - i}-01` }));
+  const S = base({ gastos, ingresos }), fijos = [{ id: "f", nombre: "alquiler", monto: 300, medio: "transferencia", activo: true, dia: 3, de: "a", pago: "a", ultimoMes: "2027-01" }], sin = s => simular(s, "a", hoy, { monto: 1 }).meses[0].sin;
+  assert.equal(sin(S), 700); assert.equal(sin({ ...S, fijos }), 700);
 });

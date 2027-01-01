@@ -408,7 +408,7 @@ export function repetirIngresos(ingresos, y, m, ts = Date.now()) {
   const ultimo = new Date(y, m + 1, 0).getDate();
   return ingresos.filter(x => x.fecha.startsWith(desde)).sort((a, b) => b.fecha.localeCompare(a.fecha))
     .map(x => ({ id: crypto.randomUUID(), monto: x.monto, concepto: x.concepto,
-      fecha: `${mesKey(y, m)}-${pad(Math.min(Number(x.fecha.slice(8)), ultimo))}`, ts, ...(x.privado ? { privado: true } : {}) }));
+      fecha: `${mesKey(y, m)}-${pad(Math.min(Number(x.fecha.slice(8)), ultimo))}`, ts, ...(x.cuenta ? { cuenta: x.cuenta } : {}), ...(x.privado ? { privado: true } : {}) }));
 }
 
 // The new-expense keypad has a + key: "1500+800" is 2300. Each part follows parseMonto; a trailing + is still being typed.

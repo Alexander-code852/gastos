@@ -13,7 +13,10 @@ const masDias = (f, n) => { const [y, m, d] = f.split("-").map(Number); return i
 const personasDe = quien => quien === "a" || quien === "b" ? [quien] : ["a", "b"];
 
 const extra = tipo => S => S.ajustes.filter(x => x.id.startsWith(`${tipo}|`));
-export const cuentas = extra("cuenta"), traspasos = extra("traspaso"), compras = extra("compra");
+// A deleted account stays written down with the moment it was deleted, so what went through it does not fall on another one.
+const todasLasCuentas = extra("cuenta");
+export const cuentas = S => todasLasCuentas(S).filter(c => !c.borrada);
+export const traspasos = extra("traspaso"), compras = extra("compra");
 export const planDe = (S, p) => S.ajustes.find(x => x.id === `plan|${p}`);
 
 /* ---------- accounts ---------- */
@@ -22,33 +25,44 @@ const SIRVE = { efectivo: ["efectivo"], mp: ["mp"], debito: ["banco", "mp"], tra
 export function cuentasPara(lista, medio, persona) {
   const orden = SIRVE[medio] ?? [];
   return lista.filter(c => orden.includes(c.tipo) && (c.de === persona || c.de === "ab"))
-    .sort((a, b) => orden.indexOf(a.tipo) - orden.indexOf(b.tipo) || (a.de === "ab") - (b.de === "ab") || a.desde - b.desde || a.id.localeCompare(b.id));
+    .sort((a, b) => orden.indexOf(a.tipo) - orden.indexOf(b.tipo) || (a.de === "ab") - (b.de === "ab") || nacio(a) - nacio(b) || a.id.localeCompare(b.id));
 }
+// `desde` moves every time the balance is adjusted; `creada` does not, so the usual account stays the usual one.
+const nacio = c => c.creada ?? c.desde;
 // An account only its owner sees is written with a mark: the other phone does not have it, and must not take the money out of a different one.
 const SOLO = "solo:";
 export const sinMarca = id => id?.startsWith(SOLO) ? id.slice(SOLO.length) : id;
+export const marcada = c => c.privado ? SOLO + c.id : c.id;
+// What a new expense or income keeps: the account picked, or the usual one. Written down, adding accounts later does not move it.
 export function conMarca(lista, id, medio, persona) {
   const c = lista.find(x => x.id === id) ?? cuentasPara(lista, medio, persona)[0];
-  return c?.privado ? SOLO + c.id : id || undefined;
+  return c && marcada(c);
 }
-const elegida = (lista, id, medio, persona) => lista.some(c => c.id === sinMarca(id)) ? sinMarca(id) : id?.startsWith(SOLO) ? undefined : cuentasPara(lista, medio, persona)[0]?.id;
+// Without an account written down: the usual one among those there were at that moment. Adding or deleting one never changes what was already counted.
+function elegida(lista, id, medio, persona, ts = 0) {
+  if (id) return lista.find(c => c.id === sinMarca(id))?.id;
+  const habia = lista.filter(c => nacio(c) <= ts && !(c.borrada <= ts));
+  return cuentasPara(habia.length ? habia : lista, medio, persona)[0]?.id;
+}
 
 // Everything that moved some account, signed, whatever the date. Each row: { cuenta, fecha, ts, monto, tipo, ref }.
 export function movimientosDeCuentas(S) {
-  const lista = cuentas(S), out = [], poner = (cuenta, monto, x, tipo) => { if (cuenta) out.push({ cuenta, fecha: x.fecha, ts: x.ts ?? 0, monto, tipo, ref: x }); };
+  const lista = todasLasCuentas(S), ids = new Set(lista.map(c => c.id)), out = [], poner = (cuenta, monto, x, tipo) => { if (cuenta) out.push({ cuenta, fecha: x.fecha, ts: x.ts ?? 0, monto, tipo, ref: x }); };
   if (!lista.length) return out;
-  for (const g of S.gastos) if (g.medio !== "credito") poner(elegida(lista, g.cuenta, g.medio, g.pago), -g.monto, g, "gasto");
-  for (const x of S.ingresos) poner(elegida(lista, x.cuenta, /mercado ?pago/i.test(x.origen ?? "") ? "mp" : "transferencia", x.de), x.monto, x, "ingreso");
+  for (const g of S.gastos) if (g.medio !== "credito") poner(elegida(lista, g.cuenta, g.medio, g.pago, g.ts), -g.monto, g, "gasto");
+  for (const x of S.ingresos) poner(elegida(lista, x.cuenta, medioDeIngreso(x), x.de, x.ts), x.monto, x, "ingreso");
   for (const p of S.pagos) {
-    poner(elegida(lista, null, "transferencia", p.de), -p.monto, p, "pago");
-    poner(elegida(lista, null, "transferencia", p.de === "a" ? "b" : "a"), p.monto, p, "pago");
+    poner(elegida(lista, null, "transferencia", p.de, p.ts), -p.monto, p, "pago");
+    poner(elegida(lista, null, "transferencia", p.de === "a" ? "b" : "a", p.ts), p.monto, p, "pago");
   }
   for (const t of traspasos(S)) {
-    if (t.sale) poner(lista.some(c => c.id === t.sale) && t.sale, -t.monto, t, "traspaso");
-    if (t.entra) poner(lista.some(c => c.id === t.entra) && t.entra, t.llega ?? t.monto, t, "traspaso");
+    const sale = sinMarca(t.sale), entra = sinMarca(t.entra);
+    if (ids.has(sale)) poner(sale, -t.monto, t, "traspaso");
+    if (ids.has(entra)) poner(entra, t.llega ?? t.monto, t, "traspaso");
   }
   return out;
 }
+export const medioDeIngreso = x => /mercado ?pago/i.test(x.origen ?? "") ? "mp" : "transferencia";
 // The balance somebody wrote down, plus what was loaded after that. Something loaded later but dated before was already inside that balance.
 export function saldosDe(S, hoy, movs = movimientosDeCuentas(S)) {
   const h = isoDe(hoy);
@@ -122,7 +136,7 @@ export function libre(S, quien, hoy) {
   if (!enPesos.length) return null;
   const hasta = proximoCobro(S, quien, hoy), pagos = porPagar(S, quien, hoy, hasta.fecha), total = suma(enPesos, c => c.hay * c.mio), falta = suma(pagos);
   const metas = new Set(S.metas.filter(m => m.enCuentas && m.moneda !== "USD").map(m => m.id)), apartado = suma(S.aportes.filter(a => metas.has(a.meta) && ps.includes(a.de)));
-  const dias = Math.max(1, diasEntre(h, hasta.fecha)), queda = round2(total - falta - apartado), ritmo = ritmoDiario(S.gastos, ps, hoy);
+  const dias = Math.max(1, diasEntre(h, hasta.fecha)), queda = round2(total - falta - apartado), ritmo = ritmoDiario(S.gastos, ps, hoy, S.fijos);
   // Backwards from today: each past day is today's money without what moved afterwards.
   const pesoDe = new Map(enPesos.map(c => [c.id, c.mio])), porDia = {};
   for (const m of movs) if (pesoDe.has(m.cuenta) && m.fecha <= h) porDia[m.fecha] = (porDia[m.fecha] ?? 0) + m.monto * pesoDe.get(m.cuenta);
@@ -141,11 +155,14 @@ export function libre(S, quien, hoy) {
     dolares: suma(saldos.filter(c => c.tipo === "dolares"), c => c.hay * c.mio) };
 }
 // Average of a day's spending that takes money out right away, in the last 30 days. null with less than a week of history.
-export function ritmoDiario(gastos, ps, hoy) {
+// A payment typed by hand before it was made fixed is not an everyday expense: it is already counted as fixed.
+const noEsFijo = fijos => { const n = new Set((fijos ?? []).filter(fijoActivo).map(f => plano(f.nombre))); return g => !g.fijoId && !n.has(plano(g.nota)); };
+export function ritmoDiario(gastos, ps, hoy, fijos = []) {
+  const suelto = noEsFijo(fijos);
   const h = isoDe(hoy), desde = masDias(h, -29), suyos = gastos.filter(g => ps.includes(g.pago)), primero = suyos.reduce((m, g) => g.fecha < m ? g.fecha : m, h), dias = Math.min(30, diasEntre(primero, h) + 1);
   if (dias < 7) return null;
   // The biggest one of the month is usually the rent typed by hand: one payment like that is not a habit.
-  const l = suyos.filter(g => g.fecha >= desde && g.fecha <= h && !g.fijoId && g.medio !== "credito").map(g => g.monto).sort((a, b) => b - a), total = l.reduce((s, x) => s + x, 0);
+  const l = suyos.filter(g => g.fecha >= desde && g.fecha <= h && suelto(g) && g.medio !== "credito").map(g => g.monto).sort((a, b) => b - a), total = l.reduce((s, x) => s + x, 0);
   return round2((l.length > 4 && l[0] > total * .4 ? total - l[0] : total) / dias);
 }
 
@@ -161,8 +178,8 @@ export function acumulado(movs, y, m, hasta = 31) {
 export const CUOTAS = [1, 3, 6, 9, 12, 18, 24];
 // A usual month: income minus fixed expenses, minus the everyday spending. Averages of up to three whole months; null if there is no income to go by.
 export function mesTipico(S, quien, hoy) {
-  const ps = personasDe(quien), meses = [1, 2, 3].map(n => mesMas(mesDe(hoy), -n));
-  const ing = k => suma(S.ingresos.filter(x => ps.includes(x.de) && x.fecha.startsWith(k))), vari = k => gastoVariable(movimientosDelMes(S.gastos.filter(g => ps.includes(g.pago)), +k.slice(0, 4), k.slice(5) - 1));
+  const suelto = noEsFijo(S.fijos), ps = personasDe(quien), meses = [1, 2, 3].map(n => mesMas(mesDe(hoy), -n));
+  const ing = k => suma(S.ingresos.filter(x => ps.includes(x.de) && x.fecha.startsWith(k))), vari = k => gastoVariable(movimientosDelMes(S.gastos.filter(g => ps.includes(g.pago) && suelto(g)), +k.slice(0, 4), k.slice(5) - 1));
   const prom = l => l.length ? round2(l.reduce((a, b) => a + b, 0) / l.length) : 0, ingresos = meses.map(ing).filter(Boolean), gastos = meses.map(vari).filter(Boolean);
   const ingreso = prom(ingresos) || ing(mesDe(hoy));
   if (!ingreso) return null;
