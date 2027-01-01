@@ -4,7 +4,7 @@ import { porPagar, cobroDe, aumentos, recurrentes, simular, mejorPlan, CUOTAS } 
 import { resumenesPorVenir } from "./calculos.js";
 import { S, ahora, guardar } from "./almacen.js";
 import { el, icono, fmt, pesos, inputFmt, hoyIso, iso, fechaCorta, fechaLarga, say, mesCorto, mes, cap, opciones } from "./ui.js";
-import { V, yo, quien, tuPareja, caras, seccion, guardarGasto } from "./comun.js";
+import { V, yo, quien, tuPareja, caras, seccion, grande, guardarGasto } from "./comun.js";
 import { campo, entrada, filaBtn, boton } from "./formulario.js";
 import { hojaPagar, hojaTarjeta } from "./tarjetas.js";
 import { hojaFijo } from "./ajustes.js";
@@ -24,7 +24,7 @@ export function agenda(ir, render) {
   if (elegido && !de(elegido).length) elegido = null;
   const ver = elegido ? de(elegido) : todo, sug = recurrentes(S.gastos, S.fijos, ahora()).slice(0, 2), activos = S.fijos.filter(fijoActivo);
   return [[
-    el("div", "titular", el("div", null, el("span", "sub", `Falta pagar en los próximos ${DIAS} días`), el("b", "num", fmt(total))), el("span", "sub", pagos.length === 1 ? "1 pago" : `${pagos.length} pagos`)),
+    el("div", "card ajusta", el("div", "lbl", `Falta pagar en los próximos ${DIAS} días`), grande(total), el("div", "sub", pagos.length === 1 ? "Es 1 pago" : `Son ${pagos.length} pagos`)),
     el("div", "agenda", ..."LMMJVSD".split("").map(x => el("span", null, { "aria-hidden": "true" }, x)), ...dias.map(f => { const l = f < hoy ? [] : de(f), paga = l.some(x => x.tipo !== "cobro"); return el("button", `${f < hoy ? "fue" : f === hoy ? "hoy" : ""} ${paga ? "hay" : l.length ? "cobra" : ""}`, { disabled: !l.length, "aria-pressed": String(elegido === f), "aria-label": `${fechaLarga(f)}: ${l.length ? l.map(x => x.nombre).join(", ") : "nada"}`, onclick: () => { elegido = elegido === f ? null : f; render(); } }, String(+f.slice(8)), el("i")); })),
     elegido ? el("button", "link", { onclick: () => { elegido = null; render(); } }, "Ver todos los días") : null,
     el("div", "list", ...(ver.length ? ver.map(x => renglon(x, subio)) : [el("p", "empty", "No hay pagos a la vista. Cargá los gastos fijos y las tarjetas, y acá vas a ver qué vence cada día.")]))], [

@@ -220,5 +220,6 @@ export function fijosPendientes(fijos, hoy) { ... }
 - **Plan:** agenda de 30 días, límites, metas, tarjetas, fijos sugeridos y "¿Lo compramos?" (estimación con el promedio de los últimos meses).
 - **Lista de compras:** compartida, recuerda precios y se convierte en un gasto.
 - **Datos:** cuentas, traspasos, compras y día de cobro van en `ajustes` con ids `cuenta|`, `traspaso|`, `compra|` y `plan|`. El servidor no cambia y la versión 28 los ignora.
+- **Repaso visual (v31):** un solo tamaño para filas y montos; el total del día solo si hubo más de un gasto; las guías de Fuentes van plegadas; las cuotas iguales de meses seguidos se muestran en un renglón; borrar siempre en rojo.
 - **Éxito:** tests en verde; cada pantalla usada en el navegador, en claro y oscuro, sin desborde entre 320 y 1600 px.
 - **Falta probar:** un iPhone real y dos teléfonos reales con Supabase.

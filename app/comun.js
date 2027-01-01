@@ -164,11 +164,11 @@ export function filaIngreso(x, { quitar = false } = {}) {
   return quitar ? el("div", "fila", boton, el("button", "x mini-x", { "aria-label": `Borrar el ingreso ${x.concepto} de ${fmt(x.monto)}`, onclick: () => borrarDe("ingresos", x.id, i => `Borraste el ingreso de ${fmt(i.monto)}.`) }, icono("x"))) : boton;
 }
 // In the shared list each row says who paid and what each one takes on.
-export const reparto = g => { const [mia, suya] = [parteDe(g.monto, g, S.yo), parteDe(g.monto, g, pareja())]; return mia === suya ? `${fmt(mia)} cada uno` : `vos ${fmt(mia)}, ${nombrePareja()} ${fmt(suya)}`; };
+export const reparto = g => { const [mia, suya] = [parteDe(g.monto, g, S.yo), parteDe(g.monto, g, pareja())]; return mia === suya ? `${fmt(mia)}\u00a0c/u` : `vos ${fmt(mia)}, ${nombrePareja()} ${fmt(suya)}`; };
 export function fila(g, { fecha = true, detalle = false } = {}) {
   const titulo = g.nota || etiquetaCat(g.cat), partes = [fecha && fechaCorta(g.fecha)];
   if (detalle) {
-    partes.push(g.pago === S.yo ? "pagaste vos" : `pagó ${nombre(g.pago)}`, reparto(g));
+    partes.push(g.pago === S.yo ? "pagaste" : `pagó ${nombre(g.pago)}`, reparto(g));
     if (g.cuota) partes.push(`cuota ${g.cuota}/${g.cuotas}`);
   } else if (g.para && g.de === "ab") {
     const mia = g.para === S.yo;
@@ -185,7 +185,7 @@ export function fila(g, { fecha = true, detalle = false } = {}) {
   const monto = fmt(g.entero != null ? g.monto : montoVista(g));
   const row = el("div", "it", el("button", "edit", { onclick: () => editar(g.id) }, ic(g.cat),
     el("span", "grow", el("b", null, titulo), el("span", "meta", g.auto && icono("zap", "zap"), el("span", null, g.auto && el("span", "vh", "Se anotó solo. "), g.privado && el("span", "vh", "Privado, solo lo ves vos. "), partes.filter(Boolean).join(" · "))), charla > 0 && el("span", `charla ${nuevos ? "nueva" : ""}`, icono("globo"), String(charla), el("span", "vh", nuevos ? ` comentarios, ${nuevos} sin leer` : " comentarios"), nuevos > 0 && el("span", null, { "aria-hidden": "true" }, `· ${nuevos === 1 ? "1 nuevo" : `${nuevos} nuevos`}`))),
-    el("span", "am", el("b", "num", monto), etiqueta(g.de, g.privado))),
+    el("span", "am", el("b", "num", monto), detalle ? null : etiqueta(g.de, g.privado))),
   el("button", "del", { "aria-label": `Borrar ${titulo} ${monto}`, onclick: () => borrarGasto(g.id) }, "Borrar"));
   deslizable(row, () => borrarGasto(g.id));
   return row;

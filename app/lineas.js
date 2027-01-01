@@ -19,7 +19,6 @@ export function lineaLibre(r, txtFin) {
   s.append(svg("circle", { class: "hoy", cx: xh, cy: yh, r: 5.5 }));
   const abajo = H + 19, medio = xh > 70 && xh < W - 110;
   s.append(texto(xh > W - 60 ? xh - 9 : xh + 9, Math.max(10, yh - 8), "Hoy", "f", xh > W - 60 ? "end" : "start"));
-  if (W - xh > 120) s.append(texto(W, Math.max(10, Y(fin.v) - 18), pesos(fin.v), "f", "end"));
   if (xh > 70) s.append(texto(0, abajo, fechaCorta(desde)));
   if (medio) s.append(texto(xh, abajo, String(dia(hoy.fecha)), "", "middle"));
   s.append(texto(W, abajo, txtFin, "", "end"));

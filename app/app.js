@@ -123,7 +123,7 @@ function tarjetaSaldo() {
   const s = saldoHoy(), v = aFavor(s.neto), d = ahora();
   if (!v && !S.pagos.length && !S.gastos.some(g => g.de !== g.pago)) return null; // nothing between the two yet
   const sub = !v ? "No se deben nada" : s.anterior ? "Con lo que venía de meses anteriores" : `Lo compartido de ${mes(d.getFullYear(), d.getMonth())}`;
-  return el("div", "card line saldo", el("span", "duo", av(pareja()), av(yo())), el("button", "grow", { onclick: () => ir("compartido") }, el("b", "num", ...(v ? [`${fraseSaldo(s.neto)} `, el("span", "nw", fmt(Math.abs(v)))] : ["Están a mano"])), el("span", null, sub)),
+  return el("div", "card line saldo", av(pareja(), "media"), el("button", "grow", { onclick: () => ir("compartido") }, el("b", "num", ...(v ? [`${fraseSaldo(s.neto)} `, el("span", "nw", fmt(Math.abs(v)))] : ["Están a mano"])), el("span", null, sub)),
     v ? el("button", "btn soft", { onclick: saldar }, "Saldar") : null);
 }
 function tarjetaPendientes() {
@@ -149,7 +149,7 @@ function paginaInicio() {
   // Without accounts there is nothing to say about what is left: the month's spending goes on top, and the offer to load them.
   const invita = !hayCuentas() && pref("gastos.sinCuentas") !== "1" ? el("div", "card banner", el("p", null, "¿Cuánto les queda libre hasta el cobro? Anotá el saldo de tus cuentas y lo calcula, con lo que falta pagar."), el("div", "chips", el("button", "btn", { onclick: () => editarCuenta() }, "Agregar una cuenta"), el("button", "btn soft", { onclick: () => { guardarPref("gastos.sinCuentas", "1"); render(); } }, "Ahora no"))) : null;
   return cols([avisoArriba(), tarjetaCierre(ir, render), lib ? heroLibre(lib, ir) : principal(ms, r), invita, tarjetaPendientes(), tarjetaSaldo(), charla.tarjetaComentarios(), tarjetaViaje(), ...listaVence()], [
-    ...(lib ? [el("button", "card line", { onclick: () => ir("meses") }, el("span", "grow", el("b", null, `Gastado en ${mes(V.y, V.m)}`), el("span", null, txtQuien())), el("span", "monto num", fmt(r.total)), icono("chev"))] : []),
+    ...(lib ? [el("button", "card line", { onclick: () => ir("meses") }, el("span", "grow", el("b", null, `Gastado en ${mes(V.y, V.m)}`), el("span", null, txtQuien())), el("span", "num", fmt(r.total)), icono("chev"))] : []),
     seccion(V.filtro === "yo" ? "Mis últimos gastos" : "Últimos gastos", ultimos.length ? "Ver todos" : null, ultimos.length ? () => { vistaGastos = "lista"; ir("gastos"); } : null),
     el("div", "list", ...(ultimos.length ? ultimos.map(g => fila(g)) : [el("p", "empty", `No hay gastos en ${mes(V.y, V.m)}. Tocá + para cargar el primero.`)])),
     ...rapidos()]);
@@ -207,7 +207,7 @@ function paginaGastos() {
   const todos = movs(), r0 = resumen(todos, V.y, V.m, ahora()), ms = todos.filter(pasaFiltro), filtrado = filtros.medio || filtros.cat, porDiaDe = {};
   for (const g of ms) (porDiaDe[g.fecha] ||= []).push(g);
   const dias = Object.entries(porDiaDe).sort((a, b) => b[0].localeCompare(a[0])), chips = el("div", "chips one-row vistas", botonMes(), botonQuien(render, "chip"), chipFiltro("medio", "Medio", () => r0.porMedio.map(([id, v]) => [id, MEDIO[id] ?? id, v]), id => MEDIO[id] ?? id), chipFiltro("cat", "Categoría", () => r0.porCat.map(([id, v]) => [id, etiquetaCat(id), v]), etiquetaCat));
-  const lista = [enGastos(), chips, el("div", "total-l", el("span", "sub", ms.length === 1 ? "1 gasto" : `${ms.length} gastos`), el("b", "num", fmt(Math.round(ms.reduce((s, g) => s + g.monto, 0) * 100) / 100))), filtrado ? null : tarjetaPendientes(), ...(dias.length ? dias.map(([f, gs]) => el("section", "dia", el("div", "dia-h", el("span", null, ["Hoy", "Ayer"].includes(fechaCorta(f)) ? fechaCorta(f) : fechaLarga(f)), el("span", "num", fmt(gs.reduce((s, g) => s + g.monto, 0)))), el("div", "list", ...gs.sort((a, b) => b.ts - a.ts).map(g => fila(g, { fecha: false })))))
+  const lista = [enGastos(), chips, el("div", "total-l", el("span", "sub", ms.length === 1 ? "1 gasto" : `${ms.length} gastos`), el("b", "num", fmt(Math.round(ms.reduce((s, g) => s + g.monto, 0) * 100) / 100))), filtrado ? null : tarjetaPendientes(), ...(dias.length ? dias.map(([f, gs]) => el("section", "dia", el("div", "dia-h", el("span", null, ["Hoy", "Ayer"].includes(fechaCorta(f)) ? fechaCorta(f) : fechaLarga(f)), gs.length > 1 ? el("span", "num", fmt(gs.reduce((s, g) => s + g.monto, 0))) : null), el("div", "list", ...gs.sort((a, b) => b.ts - a.ts).map(g => fila(g, { fecha: false })))))
     : [el("p", "empty", filtrado ? "Ningún gasto de este mes coincide con el filtro." : `No hay gastos en ${mes(V.y, V.m)}. Tocá + para cargar el primero.`)])];
   return pc.matches ? cols(lista, [seccion("Calendario"), calendario(ms), seccion("Por categoría", fmt(ms.reduce((s, g) => s + g.monto, 0))), barras(resumen(ms, V.y, V.m, ahora()).porCat, etiquetaCat, id => hojaCategoria(id), COLOR[V.filtro])]) : lista; // there is room to see both at once
 }
@@ -376,9 +376,9 @@ function tarjetaAviso(p) {
   return t;
 }
 function paginaRevisar() {
-  const ps = pendientesMios(), vias = new Set(S.pendientes.map(p => p.via)), solos = anotadosSolos(), rs = aj.reglasVisibles().filter(r => r.tipo !== "ingreso"), chip = (on, txt, fn) => el("button", `chip ${on ? "" : "off"}`, { onclick: fn }, on ? el("i") : el("span", null, "+"), txt), grupos = {};
+  const ps = pendientesMios(), solos = anotadosSolos(), rs = aj.reglasVisibles().filter(r => r.tipo !== "ingreso"), chip = (txt, fn) => el("button", "chip", { onclick: fn }, icono("mas"), txt), grupos = {};
   for (const r of rs) (grupos[r.de] ||= []).push(r.nombre);
-  return cols([el("div", "src", chip(vias.has("servidor") || (nube.conectada() && nube.N.token), "Avisos del teléfono", () => ir("fuentes")), chip(false, "Pegar aviso", () => aj.hojaPegar()), chip(vias.has("resumen"), "Resumen", () => aj.hojaResumen())),
+  return cols([el("div", "src", chip("Pegar un aviso", () => aj.hojaPegar()), chip("Importar un resumen", () => aj.hojaResumen())),
     ...(ps.length ? ps.map(tarjetaAviso) : [el("div", "card", el("p", "empty", "Nada para revisar. Los avisos que lleguen van a aparecer acá, y con un toque decís de quién es cada gasto. Los cobros claros se anotan solos."))]), ...(solos.length ? [seccion("Se anotaron solos"), el("div", "list", ...solos)] : [])], [
     seccion("Ya no te pregunta", rs.length ? "Editar reglas" : "Agregar regla", aj.hojaReglas),
     el("div", "list", ...(rs.length ? Object.entries(grupos).map(([de, ns]) => el("div", "fila", el("span", "grow", `${ns.join(", ")} → siempre`), etiqueta(de))) : [el("p", "empty", "Cuando un comercio va siempre al mismo lado, la app lo aprende y lo anota sola.")]))]);
@@ -532,8 +532,11 @@ function paginaMeses() {
     el("section", null, { style: { margin: "14px 0" } }, el("div", "legend", el("span", null, el("i", "key k-hormiga"), "Hormiga"), el("span", null, el("i", "key k-resto"), "Resto"), limite && el("span", null, el("i", "key k-limit"), `Límite ${fmt(limite)}`)), grafico(serie, limite),
       el("details", null, el("summary", null, "Ver como tabla"), el("div", "tabla", el("table", null, el("thead", null, el("tr", null, th("Mes"), th("Total"), th("Hormiga"))), el("tbody", null, ...[...serie].reverse().map(s => el("tr", null, th(mesAnio(s.y, s.m), "row"), el("td", "num", fmt(s.total)), el("td", "num", fmt(s.hormiga)))))))),
       el("label", "switch", "Ajustar por inflación", sw), ajuste ? el("p", "sub", ipc ? `En pesos de ${mesAnio(uy, um - 1).toLowerCase()}, el último mes que publicó el INDEC. Los siguientes van sin ajustar. Fuente: INDEC, vía ArgentinaDatos.` : "Bajando los datos de inflación…") : null),
-    ...(cuotas.length ? [seccion("Cuotas que vienen", fmt(cuotas.reduce((s, c) => s + c.total, 0))), el("div", "list", ...cuotas.slice(0, 8).map(c => el("button", "fila", { onclick: () => { vistaGastos = "lista"; V.y = c.y; V.m = c.m; ir("gastos"); } }, el("span", "grow", mesAnio(c.y, c.m), el("span", null, c.compras === 1 ? "1 compra" : `${c.compras} compras`)), el("span", "num", fmt(c.total)), icono("chev"))), cuotas.length > 8 && el("p", "empty", `Y ${cuotas.length === 9 ? "1 mes" : `${cuotas.length - 8} meses`} más, hasta ${mesAnio(cuotas.at(-1).y, cuotas.at(-1).m).toLowerCase()}.`))] : [])]);
+    ...(cuotas.length ? [seccion("Cuotas que vienen", fmt(cuotas.reduce((s, c) => s + c.total, 0))), el("div", "list", ...tramosIguales(cuotas).slice(0, 8).map(({ de: c, a, n }) => el("button", "fila", { onclick: () => { vistaGastos = "lista"; V.y = c.y; V.m = c.m; ir("gastos"); } }, el("span", "grow", n > 1 ? `${cap(mes(c.y, c.m))}${c.y === a.y ? "" : ` ${c.y}`} a ${mesAnio(a.y, a.m).toLowerCase()}` : mesAnio(c.y, c.m), el("span", null, [c.compras === 1 ? "1 compra" : `${c.compras} compras`, n > 1 && `${n} meses`].filter(Boolean).join(" · "))), el("span", "num", `${fmt(c.total)}${n > 1 ? " c/u" : ""}`), icono("chev"))), tramosIguales(cuotas).length > 8 && el("p", "empty", `Siguen hasta ${mesAnio(cuotas.at(-1).y, cuotas.at(-1).m).toLowerCase()}.`))] : [])]);
 }
+
+// Months in a row with the same purchases and the same total read as one line.
+const tramosIguales = cs => cs.reduce((l, c) => { const u = l.at(-1); if (u && u.a.total === c.total && u.a.compras === c.compras && c.y * 12 + c.m === u.a.y * 12 + u.a.m + 1) { u.a = c; u.n++; } else l.push({ de: c, a: c, n: 1 }); return l; }, []);
 
 /* ---------- render ---------- */
 // A page under Plan: its tabs go on top, in the first column if there are two.

@@ -24,7 +24,7 @@ export const cols = (izq, der) => [el("div", "col", ...izq), el("div", "col", ..
 export function paginaAjustes() {
   const h = hogar(), base = miParte(h.division), nMetas = S.metas.length, limites = S.presupuestos.length, activos = S.fijos.filter(fijoActivo);
   return cols([
-    el("button", "card line", { onclick: hojaPersonas }, el("span", "duo", av(yo()), av(pareja())), el("span", "grow", el("b", "corta", `${h.nombres[yo()] || "Vos"} y ${tuPareja()}`), el("span", null, `Nombres, fotos y alias. Se divide ${h.porIngresos ? "según ingresos" : base === 50 ? "mitad y mitad" : `${base} / ${100 - base}`}`)), icono("chev")),
+    el("button", "card line", { onclick: hojaPersonas }, el("span", "duo", av(yo()), av(pareja())), el("span", "grow", el("b", "corta", `${h.nombres[yo()] || "Vos"} y ${tuPareja()}`), el("span", null, `Se divide ${h.porIngresos ? "según ingresos" : base === 50 ? "mitad y mitad" : `${base} / ${100 - base}`}`)), icono("chev")),
     el("div", "list", filaBtn("nube", "Compartir con tu pareja", estadoNube(), hojaNube), filaBtn("campana", "Avisos en este teléfono", "Cuando tu pareja carga algo o llega un gasto", hojaAvisos)),
     seccion("Organizar"),
     el("div", "list",
@@ -34,9 +34,9 @@ export function paginaAjustes() {
       filaBtn("cal", "Gastos fijos", activos.length ? `${activos.length === 1 ? "1 activo" : `${activos.length} activos`} · ${fmt(activos.reduce((s, f) => s + f.monto, 0))} por mes` : "Los que se debitan solos y los que hay que pagar", () => ir("fijos")),
       filaBtn("card", "Tarjetas de crédito", S.tarjetas.length === 1 ? "1 tarjeta" : S.tarjetas.length ? `${S.tarjetas.length} tarjetas` : "Cuánto viene en cada resumen", () => ir("tarjetas")),
       filaBtn("avion", "Viajes y eventos", S.viajes.length === 1 ? "1 cargado" : S.viajes.length ? `${S.viajes.length} cargados` : "Cuánto costó en total, y a cada uno", () => ir("viajes")),
-      filaBtn("nota", "Categorías", "Cambiar, ocultar o agregar", () => hojaCategorias()))], [
+      filaBtn("grilla", "Categorías", "Cambiar, ocultar o agregar", () => hojaCategorias()))], [
     seccion("Que se anote solo"),
-    el("div", "list", filaBtn("zap", "Fuentes", "Pegar avisos, importar resúmenes y armar el atajo", () => ir("fuentes")), filaBtn("nota", "Reglas por comercio", S.reglas.length === 1 ? "1 regla" : `${S.reglas.length} reglas`, hojaReglas)),
+    el("div", "list", filaBtn("zap", "Fuentes", "Avisos, resúmenes y atajos", () => ir("fuentes")), filaBtn("reglas", "Reglas por comercio", S.reglas.length === 1 ? "1 regla" : `${S.reglas.length} reglas`, hojaReglas)),
     seccion("Tus datos"),
     el("div", "list", filaBtn("nube", "Copia automática", estadoCopia(), hojaCopia), demo ? null : filaBtn("candado", "Bloqueo de la app", estadoBloqueo(), hojaBloqueo)),
     copia(),
@@ -111,7 +111,7 @@ export function paginaPresupuestos() {
     el("span", "grow", titulo, limite ? medida(estadoDe(gastado, limite), clave === "total") : el("span", null, gastado ? `Gastado: ${fmt(gastado)}. Sin límite` : "Sin límite")), icono("chev"));
   const con = Object.keys(p.cat).filter(id => CAT[id]), sin = CATS.filter(([id]) => !p.cat[id]);
   return cols([caja,
-    el("p", "sub", { style: { margin: "0 4px 12px" } }, deQuien === "ab" ? "Cuenta el total de lo compartido. Los límites se repiten todos los meses." : "Cuenta lo propio y la parte de lo compartido. Los límites se repiten todos los meses."),
+    el("p", "sub", { style: { margin: "0 0 12px" } }, deQuien === "ab" ? "Cuenta el total de lo compartido. Los límites se repiten todos los meses." : "Cuenta lo propio y la parte de lo compartido. Los límites se repiten todos los meses."),
     el("div", "list", filaLimite("total", "Total del mes", r.total, p.total), filaLimite("hormiga", "Gastos hormiga", r.hormiga, p.hormiga))], [
     seccion("Por categoría"),
     con.length ? el("div", "list", ...con.map(id => filaLimite(id, etiquetaCat(id), porCat[id] ?? 0, p.cat[id]))) : null,
@@ -250,11 +250,10 @@ export { reglasVisibles };
 /* ---------- Fuentes ---------- */
 export function paginaFuentes() {
   return cols([
-    el("div", "card", el("div", "line", el("span", "ic auto", icono("nota")), el("span", "grow", el("b", null, "Pegar un aviso"), el("span", null, "De un gasto o de un cobro: un mail, un SMS o una notificación"))), el("div", null, { style: { marginTop: "14px" } }, boton("Pegar texto", () => hojaPegar()))),
-    el("div", "card", el("div", "line", el("span", "ic auto", icono("card")), el("span", "grow", el("b", null, "Importar un resumen"), el("span", null, "Archivo CSV de la tarjeta o del banco, o texto copiado del PDF"))), el("div", null, { style: { marginTop: "14px" } }, boton("Elegir archivo o pegar", () => hojaResumen()))),
+    el("div", "list", filaBtn("nota", "Pegar un aviso", "Un mail, un SMS o una notificación", () => hojaPegar()), filaBtn("card", "Importar un resumen", "Archivo CSV, o texto copiado del PDF", () => hojaResumen())),
     anotarCobros(), atajo(), voz()], [
-    seccion("Armar el atajo en iPhone"),
-    el("div", "card", el("p", "sub", { style: { marginBottom: "12px" } }, "El iPhone no deja que otra app lea las notificaciones. Lo que sí puede hacer es mandar solo los mails o SMS del banco. Los nombres cambian un poco según la versión de iOS."),
+    seccion("Guías"),
+    guia("Armar el atajo en iPhone", el("p", "sub", { style: { marginBottom: "12px" } }, "El iPhone no deja que otra app lea las notificaciones. Lo que sí puede hacer es mandar solo los mails o SMS del banco. Los nombres cambian un poco según la versión de iOS."),
       el("ol", "pasos", ...["Activá en tu banco o billetera los avisos por mail o por SMS: los de consumo y también los de transferencias recibidas o acreditaciones.", "Abrí la app Atajos, pestaña Automatización, y tocá +.",
         "Elegí “Correo electrónico” (o “Mensaje”). En Remitente poné la dirección que usa tu banco para avisar, y si hace falta filtrá por asunto, por ejemplo “consumo”. Para los cobros, armá otra automatización igual con “transferencia recibida” o “acreditación”.",
         "Marcá “Ejecutar inmediatamente” y tocá Siguiente. Elegí “Nueva automatización vacía”.",
@@ -262,15 +261,15 @@ export function paginaFuentes() {
         "Tocá la flecha para ver más. En Método elegí POST. En Encabezados agregá uno con clave x-token y pegá tu token como valor.",
         "En “Cuerpo de la solicitud” elegí JSON y agregá un campo de texto: clave texto, valor “Entrada del atajo”. Si el aviso llega vacío, tocá la variable y elegí “Contenido”.",
         "Guardá. Al abrir la app, los gastos del banco aparecen en Para revisar y los cobros claros ya quedan como ingreso."].map(t => el("li", null, t)))),
-    seccion("En Android"),
-    el("div", "card", el("p", "sub", { style: { marginBottom: "12px" } }, "Android sí puede leer notificaciones, con una app como MacroDroid o Tasker."),
+    guia("Armarlo en Android", el("p", "sub", { style: { marginBottom: "12px" } }, "Android sí puede leer notificaciones, con una app como MacroDroid o Tasker."),
       el("ol", "pasos", ...["En MacroDroid creá una macro con el disparador “Notificación recibida” y elegí las apps del banco y la billetera.", "Agregá la acción “Petición HTTP”: método POST, la dirección de entrada, y el encabezado x-token con tu token.",
         "Como contenido, de tipo text/plain, poné el título y el texto de la notificación (en MacroDroid son las variables [not_title] y [notification]).", "Probala con una compra chica."].map(t => el("li", null, t))),
       el("p", "sub", { style: { marginTop: "12px" } }, "Con la app instalada en Android también podés usar Compartir → Gastos desde cualquier mensaje.")),
-    seccion("Qué entiende"),
-    el("div", "card", el("p", "sub", { style: { marginBottom: "10px" } }, "Cobros: reconoce frases como “recibiste”, “te transfirió”, “se acreditó”, “depósito de haberes” o “cobraste”. No anota solos los reintegros, los préstamos, las transferencias entre tus cuentas, lo que parece de tu pareja ni lo que está en dólares: esos te los pregunta o los deja afuera."), el("p", "sub", "En los gastos busca el monto, el comercio, la fecha y el medio de pago en el texto. Reconoce las formas de escribir más comunes, pero cada banco redacta distinto y puede cambiar. Lo que no entiende llega igual a Para revisar, con el texto original para completarlo a mano. La app no se conecta con tu banco ni con Mercado Pago, y nunca te pide esas claves.")),
+    guia("Qué avisos entiende", el("p", "sub", { style: { marginBottom: "10px" } }, "Cobros: reconoce frases como “recibiste”, “te transfirió”, “se acreditó”, “depósito de haberes” o “cobraste”. No anota solos los reintegros, los préstamos, las transferencias entre tus cuentas, lo que parece de tu pareja ni lo que está en dólares: esos te los pregunta o los deja afuera."), el("p", "sub", "En los gastos busca el monto, el comercio, la fecha y el medio de pago en el texto. Reconoce las formas de escribir más comunes, pero cada banco redacta distinto y puede cambiar. Lo que no entiende llega igual a Para revisar, con el texto original para completarlo a mano. La app no se conecta con tu banco ni con Mercado Pago, y nunca te pide esas claves.")),
   ]);
 }
+// Long instructions stay folded: they are read once.
+const guia = (titulo, ...c) => el("details", "guia", el("summary", null, titulo), el("div", null, ...c));
 const MARCO = "https://www.icloud.com/shortcuts/…";
 // Saying an expense out loud, and the shortcut that already works on one phone, ready for the other one.
 function voz() {
@@ -448,8 +447,8 @@ function copia() {
   const u = Number(pref("gastos.ultimaCopia")) || 0;
   const archivo = el("input", "vh", { type: "file", accept: ".json,application/json", tabIndex: -1, "aria-hidden": "true", onchange: () => { const f = archivo.files[0]; archivo.value = ""; if (f) restaurar(f); } });
   return el("div", "list", filaBtn("ingreso", "Guardar una copia", u ? `Última: ${new Date(u).toLocaleDateString("es-AR")}` : "Todavía no guardaste ninguna", exportar), archivo,
-    filaBtn("suscripciones", "Restaurar una copia", "Suma lo que falte. No borra nada", () => archivo.click()),
-    filaBtn("nota", "Exportar a Excel", "Todos los gastos e ingresos", () => guardarArchivo(`gastos-${hoyIso()}.csv`, aCSV(S.gastos, S.ingresos, p => p === "ab" ? "Compartido" : hogar().nombres[p] || nombre(p)), "text/csv")));
+    filaBtn("subir", "Restaurar una copia", "Suma lo que falte. No borra nada", () => archivo.click()),
+    filaBtn("tabla", "Exportar a Excel", "Todos los gastos e ingresos", () => guardarArchivo(`gastos-${hoyIso()}.csv`, aCSV(S.gastos, S.ingresos, p => p === "ab" ? "Compartido" : hogar().nombres[p] || nombre(p)), "text/csv")));
 }
 async function restaurar(file) {
   try {

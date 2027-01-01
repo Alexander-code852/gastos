@@ -21,7 +21,7 @@ export function listaVence() {
   const vs = loQueVence();
   if (!vs.length) return [];
   return [seccion("Lo que vence"), el("div", "list", ...vs.map(v => {
-    const [c, t] = ESTADO[v.estado], cuando = v.estado === "vencido" ? `era el ${fechaCorta(v.fecha)}` : v.estado === "pronto" ? `${fechaCorta(v.fecha)}, en ${v.faltan} días` : "";
+    const [c, t] = ESTADO[v.estado], cuando = v.estado === "vencido" ? `era el ${fechaCorta(v.fecha)}` : v.estado === "pronto" ? fechaCorta(v.fecha) : "";
     return el("button", "fila vence", { onclick: () => v.tipo === "fijo" ? hojaPagar(v) : hojaTarjeta(v.id) }, v.tipo === "fijo" ? ic(v.cat) : el("span", "ic", icono("card")),
       el("span", "grow", v.nombre, el("span", null, t && el("span", `estado ${c}`, t), [cuando, v.pago === yo() ? "te toca a vos" : `le toca a ${tuPareja()}`].filter(Boolean).join(" · "))), el("span", "num", fmt(v.monto)), icono("chev"));
   }))];
@@ -52,14 +52,14 @@ export function hojaPagar(v) {
 }
 
 /* ---------- Tarjetas ---------- */
-const describir = (t, r) => r ? `${r.vence < hoyIso() ? "Venció" : "Vence"} el ${fechaCorta(r.vence)} · ${r.cierra < hoyIso() ? "cerró" : "cierra"} el ${fechaCorta(r.cierra)}` : `Cierra el día ${t.cierre} y vence el ${t.vence}`;
+const describir = (t, r) => r ? `${r.vence < hoyIso() ? "Venció" : "Vence"} ${fechaCorta(r.vence)} · ${r.cierra < hoyIso() ? "cerró" : "cierra"} ${fechaCorta(r.cierra)}` : `Cierra el día ${t.cierre} y vence el ${t.vence}`;
 export function paginaTarjetas() {
   const q = quien(), lista = S.tarjetas.filter(t => q === "todos" || q === "ab" || t.de === q).sort((a, b) => (a.de !== yo()) - (b.de !== yo()) || a.nombre.localeCompare(b.nombre)), con = lista.map(t => [t, resumenesPorVenir(t, S.gastos, ahora())]), total = con.reduce((s, [, rs]) => s + (rs[0]?.total ?? 0), 0);
   return [
     con.length ? el("div", "card ajusta", el("div", "lbl", con.length === 1 ? "En el próximo resumen" : "Entre los próximos resúmenes"), grande(total), el("div", "sub", "Consumos y cuotas cargados en la app. No incluye impuestos ni intereses.")) : null,
-    el("div", "metas-g", ...(con.length ? con.map(([t, rs]) => el("section", "card", { "aria-label": t.nombre }, el("button", "line", { onclick: () => hojaTarjeta(t.id) }, av(t.de), el("span", "grow", el("b", null, t.nombre), el("span", null, describir(t, rs[0]))), el("b", "num", fmt(rs[0]?.total ?? 0)), icono("chev")),
+    el("div", "metas-g", ...(con.length ? con.map(([t, rs]) => el("section", "card", { "aria-label": t.nombre }, el("button", "line", { onclick: () => hojaTarjeta(t.id) }, av(t.de), el("span", "grow", el("b", null, t.nombre), el("span", null, rs[0] ? describir(t, rs[0]).split(" · ")[0] : describir(t))), el("b", "num", fmt(rs[0]?.total ?? 0)), icono("chev")),
       boton("Cargar una compra en cuotas", () => cargarCuotas(t), "btn soft ancho"),
-      rs.length > 1 ? el("div", "sub despues", "Después: ", rs.slice(1, 4).map(r => `${nombreMes(r.k)} ${fmt(r.total)}`).join(" · ")) : null))
+      rs.length > 1 || rs[0]?.cierra >= hoyIso() ? el("div", "sub despues", rs[0].cierra >= hoyIso() ? `Cierra ${fechaCorta(rs[0].cierra)}.${rs.length > 1 ? " " : ""}` : "", rs.length > 1 ? "Después: " : "", rs.slice(1, 4).map(r => `${nombreMes(r.k)}\u00a0${fmt(r.total)}`).join(" · ")) : null))
       : [el("div", "card", el("p", "empty", "Cargá tus tarjetas con el día de cierre y el de vencimiento, y vas a ver cuánto viene en cada resumen, con las cuotas incluidas."))])),
     boton("Agregar una tarjeta", () => editarTarjeta())];
 }
@@ -88,7 +88,7 @@ function enCuotas(t) {
     const k0 = mesDelResumen(t, g.fecha), pagas = Math.max(g.previas ?? 0, Array.from({ length: g.cuotas }, (_, i) => mesMas(k0, i)).filter(m => m < k || t.pagados?.includes(m)).length);
     return { g, pagas, cuota: parteCuota(g.monto, g.cuotas, 0), falta: Math.round(Array.from({ length: g.cuotas - pagas }, (_, i) => parteCuota(g.monto, g.cuotas, pagas + i)).reduce((a, b) => a + b, 0) * 100) / 100 };
   }).filter(x => x.pagas < x.g.cuotas).sort((a, b) => b.falta - a.falta);
-  return lista.length ? [seccion("Compras en cuotas", `faltan ${fmt(lista.reduce((s, x) => s + x.falta, 0))}`), el("div", "list", ...lista.map(({ g, pagas, cuota, falta }) => el("button", "cat", { onclick: () => editarGasto(g.id) }, el("div", null, el("span", null, g.nota || CAT[g.cat]?.label || "Compra"), el("span", "num", fmt(cuota))), el("div", "track", el("b", null, { style: { width: `${pagas / g.cuotas * 100}%`, background: "var(--yo)" } })), el("div", "sub", { style: { marginTop: "7px" } }, `${pagas ? `Pagaste ${pagas} de ${g.cuotas}` : `${g.cuotas} cuotas, ninguna paga`} · faltan ${fmt(falta)}`))))] : [];
+  return lista.length ? [seccion("Compras en cuotas", lista.length > 1 ? `faltan ${fmt(lista.reduce((s, x) => s + x.falta, 0))}` : null), el("div", "list", ...lista.map(({ g, pagas, cuota, falta }) => el("button", "cat", { onclick: () => editarGasto(g.id) }, el("div", null, el("span", null, g.nota || CAT[g.cat]?.label || "Compra"), el("span", "num", fmt(cuota))), el("div", "track", el("b", null, { style: { width: `${pagas / g.cuotas * 100}%`, background: "var(--yo)" } })), el("div", "sub", { style: { marginTop: "7px" } }, `${pagas ? `Pagaste ${pagas} de ${g.cuotas}` : `${g.cuotas} cuotas, ninguna paga`} · faltan ${fmt(falta)}`))))] : [];
 }
 export function hojaTarjeta(id) {
   if (!tarjeta(id)) return;
