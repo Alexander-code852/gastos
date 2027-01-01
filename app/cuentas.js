@@ -1,6 +1,6 @@
 // Accounts: what is free until payday on Inicio, the accounts page, moving money between them and setting the real balance.
 import { parseMonto, TIPOS_CUENTA } from "./logic.js";
-import { libre, saldosDe, cuentas, cuentasPara, planDe, cobroDe } from "./plata.js";
+import { libre, saldosDe, cuentas, cuentasPara, planDe, cobroDe, marcada, sinMarca } from "./plata.js";
 import { S, ahora, guardar } from "./almacen.js";
 import { el, icono, fmt, pesos, usd, inputFmt, hoyIso, fechaCorta, say, hoja } from "./ui.js";
 import { V, yo, pareja, quien, nombre, nombrePareja, tuPareja, caras, grande, seccion, etiquetaCat } from "./comun.js";
@@ -54,7 +54,7 @@ const queEs = (m, c) => {
   if (m.tipo === "ingreso") return [x.concepto, "Ingreso"];
   if (m.tipo === "pago") return [x.de === yo() ? `Le pagaste a ${tuPareja()}` : `Te pagó ${tuPareja()}`, "Para saldar"];
   if (x.tarjeta) return [`Resumen de ${S.tarjetas.find(t => t.id === x.tarjeta)?.nombre ?? "la tarjeta"}`, "Pago de tarjeta"];
-  const otra = cuenta(m.monto < 0 ? x.entra : x.sale)?.nombre ?? "otra cuenta";
+  const otra = cuenta(sinMarca(m.monto < 0 ? x.entra : x.sale))?.nombre ?? "otra cuenta";
   return [m.monto < 0 ? `A ${otra}` : `Desde ${otra}`, "Traspaso"];
 };
 export function hojaCuentaDe(id) {
@@ -69,7 +69,7 @@ export function hojaCuentaDe(id) {
       el("div", "list", ...(c.movs.length ? c.movs.slice(0, 40).map(m => { const [t, s] = queEs(m, c), borrable = m.tipo === "traspaso" && !m.ref.tarjeta; return el("div", "fila", el("span", "grow", t, el("span", null, `${fechaCorta(m.fecha)} · ${s}`)), el("span", "num", `${m.monto > 0 ? "+" : "−"} ${f(Math.abs(m.monto))}`), borrable ? el("button", "x mini-x", { "aria-label": `Borrar el traspaso de ${f(Math.abs(m.monto))}`, onclick: () => { const d = quitarExtra(m.ref.id); if (d) say("Borraste el traspaso.", "", deshacer(d)); } }, icono("x")) : null); })
         : [el("p", "empty", "Nada desde que anotaste el saldo. Los gastos, ingresos y traspasos nuevos aparecen acá.")])),
       el("p", "sub", c.tipo === "dolares" ? "Los dólares se mueven solo con traspasos y ajustes." : `Se descuenta lo que se paga con ${c.tipo === "efectivo" ? "efectivo" : c.tipo === "mp" ? "Mercado Pago" : "débito o transferencia"}. Lo de crédito, recién cuando marcan el resumen como pagado.`),
-      el("div", "actions", boton("Editar", () => editarCuenta(c), "btn soft ancho"), boton("Borrar", () => { const d = quitarExtra(c.id); if (d) { cerrarHoja(); say(`Borraste ${c.nombre}. Los gastos quedan.`, "", deshacer(d)); } }, "btn soft ancho peligro"))];
+      el("div", "actions", boton("Editar", () => editarCuenta(c), "btn soft ancho"), boton("Borrar", () => { const d = guardarExtra({ ...cuenta(c.id), borrada: Date.now() }); if (d) { cerrarHoja(); say(`Borraste ${c.nombre}. Los gastos quedan.`, "", deshacer(d)); } }, "btn soft ancho peligro"))];
   });
 }
 
@@ -82,7 +82,7 @@ export function editarCuenta(c) {
     return [formulario(() => {
       const v = c ? c.saldo : leerSaldo(saldo.value), porDefecto = TIPOS_CUENTA.find(([t]) => t === tipo)[1], nombreC = nom.value.trim() || (tipo === "banco" ? "" : porDefecto);
       if (!revisar(err, [!nombreC, "Poné un nombre, por ejemplo Galicia.", nom], [Number.isNaN(v), "Escribí cuánto hay. Puede ser 0.", saldo])) return;
-      const { privado: _, hay, movs, ...base } = c ? cuenta(c.id) ?? c : { id: `cuenta|${crypto.randomUUID()}`, desde: ahoraMs() }, n = { ...base, nombre: nombreC, tipo, de, saldo: v, ...(privado && de === yo() ? { privado: true } : {}) };
+      const { privado: _, hay, movs, ...base } = c ? cuenta(c.id) ?? c : { id: `cuenta|${crypto.randomUUID()}`, desde: ahoraMs(), creada: ahoraMs() }, n = { ...base, nombre: nombreC, tipo, de, saldo: v, ...(privado && de === yo() ? { privado: true } : {}) };
       const d = guardarExtra(n);
       if (!d) return;
       cerrarHoja();
@@ -114,7 +114,7 @@ function ajustar(c) {
       if (!base) return;
       // Dated just before the new balance, so it is not taken out twice.
       const gasto = anotar.checked && { id: crypto.randomUUID(), ts: ms - 1, monto: Math.round((c.hay - v) * 100) / 100, cat: "otros", medio: { efectivo: "efectivo", mp: "mp" }[c.tipo] ?? "debito", cuotas: 1, nota: "Sin detallar", fecha: hoyIso(), hormiga: false, de: yo(), pago: yo(), cuenta: c.id, ...(c.privado ? { privado: true } : {}) };
-      const d = guardar({ ajustes: S.ajustes.map(x => x.id === c.id ? { ...base, saldo: v, desde: ms } : x), ...(gasto ? { gastos: [...S.gastos, gasto] } : {}) });
+      const d = guardar({ ajustes: S.ajustes.map(x => x.id === c.id ? { ...base, saldo: v, desde: ms, creada: base.creada ?? base.desde } : x), ...(gasto ? { gastos: [...S.gastos, gasto] } : {}) });
       if (d) { cerrarHoja(); say(`${c.nombre}: ${f(v)}.`, "", deshacer(d)); }
     }, campo("Cuánto hay de verdad", i), dif, opcion, err, enviar("Guardar"))];
   });
@@ -139,8 +139,8 @@ export function hojaTraspaso(desde, monto = "") {
     return [formulario(() => {
       const m = parseMonto(i.value), v = cruza() ? parseMonto(ll.value) : null;
       if (!revisar(err, [isNaN(m), "Escribí un monto mayor a cero.", i], [Number.isNaN(v), "Escribí cuánto entra en la otra cuenta.", ll])) return;
-      // What touches an account only one of them sees cannot be shown to the other.
-      const d = guardarExtra({ id: `traspaso|${crypto.randomUUID()}`, ts: Date.now(), fecha: fecha.value || hoyIso(), sale, entra, monto: m, ...(v ? { llega: v } : {}), ...(t(sale).privado || t(entra).privado ? { privado: true } : {}) });
+      // The other phone has to see the side it knows; the hidden account goes with its mark. Between two hidden ones, nothing goes out.
+      const d = guardarExtra({ id: `traspaso|${crypto.randomUUID()}`, ts: Date.now(), fecha: fecha.value || hoyIso(), sale: marcada(t(sale)), entra: marcada(t(entra)), monto: m, ...(v ? { llega: v } : {}), ...(t(sale).privado && t(entra).privado ? { privado: true } : {}) });
       if (d) { cerrarHoja(); say(`Pasaste ${plata(t(sale))(m)} a ${t(entra).nombre}. No cuenta como gasto.`, "", deshacer(d)); }
     }, el("label", "campo", lbl, i), caja, campoLl, campo("Cuándo", fecha), info, err, enviar("Pasar"))];
   });

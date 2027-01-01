@@ -214,6 +214,7 @@ export function fijosPendientes(fijos, hoy) { ... }
 ## Etapa 13: rediseño 2, cuentas y plan (pedido 2027-01-01)
 - **Diseño:** neutros y un azul; celeste para la pareja y ámbar solo para avisar. Tipografía Geist. Listas sin cajas. Claro y oscuro por igual. Pestañas: Inicio, Gastos, De a dos y Plan; Ajustes y Cuentas desde Inicio (en pantalla ancha, en la barra lateral).
 - **Cuentas:** se anota el saldo una vez y se mueve con lo que se carga desde ese momento. Sin conexión con bancos. El crédito no descuenta hasta pagar el resumen. Hay traspasos (no son gasto), compra de dólares, ajuste de saldo y cuentas que solo ve su dueño.
+- **Qué cuenta se mueve:** cada gasto e ingreso guarda su cuenta. Si no la tiene, sale de la habitual entre las que existían en ese momento (`creada`, que no cambia al ajustar). Borrar una cuenta la deja anotada con `borrada`, para que sus movimientos no caigan en otra. Las que solo ve uno viajan marcadas `solo:`.
 - **Libre hasta el cobro:** saldo en pesos, menos lo que falta pagar antes del próximo cobro, menos lo apartado para metas (solo las marcadas "en nuestras cuentas"). Sin cuentas cargadas no se muestra: no se inventan números.
 - **Cuotas:** de 1 a 60, por el total o por el valor de cada una. `previas` guarda las que ya estaban pagas al cargar la compra; no cuentan en el resumen, los meses ni el saldo entre los dos.
 - **Plan:** agenda de 30 días, límites, metas, tarjetas, fijos sugeridos y "¿Lo compramos?" (estimación con el promedio de los últimos meses).

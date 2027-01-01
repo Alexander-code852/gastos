@@ -1,5 +1,5 @@
 // Bump VERSION on every deploy so phones pick up the new files.
-const VERSION = "gastos-v29";
+const VERSION = "gastos-v30";
 const FILES = ["./", "index.html", "style.css", "app.js", "ui.js", "comun.js", "almacen.js", "cargar.js", "ajustes.js", "metas.js", "nube.js", "push.js",
   "calculos.js", "tarjetas.js", "viajes.js", "comentarios.js", "resumen.js", "cuenta.js", "copia.js", "bloqueo.js", "ticket.js", "respaldo.js", "formulario.js",
   "plata.js", "cuentas.js", "plan.js", "compras.js", "lineas.js", "logic.js", "bandeja.js", "avisos.js", "sync.js", "demo.js", "manifest.webmanifest",

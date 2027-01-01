@@ -102,7 +102,7 @@ function dibujar() {
   for (const [b, x] of [...$("cuotasChips").children].entries()) if (b) x.setAttribute("aria-label", `${x.textContent} cuotas`);
   if (n > 1) opciones($("montoEs"), [[false, "El total"], [true, "Cada cuota"]], P.porCuota, v => { P.porCuota = v; dibujar(); });
   const proxima = previas ? mesMas(fechaG.slice(0, 7), previas) : "";
-  $("cuotaInfo").textContent = n > 1 ? [monto > 0 && `${n} cuotas de ${fmt(parteCuota(monto, n, 0))}, en total ${fmt(monto)}.`, previas && `Falta${n - previas === 1 ? "" : "n"} ${n - previas}${monto > 0 ? `: ${fmt(Math.round(parteCuota(monto, n, 0) * (n - previas) * 100) / 100)}` : ""}. La próxima es la ${previas + 1}${P.tarjeta ? "" : `, en ${mesAnio(+proxima.slice(0, 4), proxima.slice(5) - 1).toLowerCase()}`}.`].filter(Boolean).join(" ") : "";
+  $("cuotaInfo").textContent = n > 1 ? [monto > 0 && `${n} cuotas de ${fmt(parteCuota(monto, n, 0))}, en total ${fmt(monto)}.`, previas && `Falta${n - previas === 1 ? "" : "n"} ${n - previas}${monto > 0 ? `: ${fmt(Math.round((monto - parteCuota(monto, n, 0) * previas) * 100) / 100)}` : ""}. La próxima es la ${previas + 1}${P.tarjeta ? "" : `, en ${mesAnio(+proxima.slice(0, 4), proxima.slice(5) - 1).toLowerCase()}`}.`].filter(Boolean).join(" ") : "";
   const tarj = P.medio === "credito" && S.tarjetas.find(t => t.id === P.tarjeta)?.nombre;
   renglon("medioBtn", P.pago === yo() ? "Pagaste con" : `${nombrePareja()} pagó con`, `${tarj || MEDIO[P.medio]}${P.medio === "credito" ? `, ${n === 1 ? "1 pago" : `${n} cuotas`}` : ""}`);
   $("medioBtn").hidden = !gasto;
@@ -171,7 +171,7 @@ const CAJONES = [["detalle", "notaBtn"], ["divideBox", "divideBtn"], ["mediosBox
 const renglon = (id, rotulo, valor) => $(id).replaceChildren(el("span", "rot", rotulo), el("span", "val", valor), icono("abajo"));
 // What the category's limit leaves after this one: the shared limit for what is shared, otherwise the owner's.
 function cuantoQueda(monto, fecha) {
-  const [y, m] = fecha.split("-").map(Number), n = cuotasDe(), este = { ...datos(monto), id: "", ts: 0, monto: n > 1 ? parteCuota(monto, n, 0) : monto, cuotas: 1, previas: undefined };
+  const [y, m] = mesMas(fecha.slice(0, 7), previasDe()).split("-").map(Number), n = cuotasDe(), este = { ...datos(monto), id: "", ts: 0, fecha: `${mesMas(fecha.slice(0, 7), previasDe())}-01`, monto: n > 1 ? parteCuota(monto, n, 0) : monto, cuotas: 1, previas: undefined };
   for (const q of P.de === "ab" ? ["ab", yo()] : [P.de]) {
     const lim = limitesDe(S.presupuestos, q).cat[P.cat];
     if (!lim) continue;
@@ -297,7 +297,7 @@ export function completarAviso(p) {
 /* ---------- events ---------- */
 panel($("nuevo"), $("nuevoHead"), $("nuevoClose"));
 for (const b of $("modo").children) b.onclick = () => {
-  if (b.dataset.modo === "traspaso") { const m = $("monto").value; limpiar(); $("nuevo").close(); hojaTraspaso(undefined, m); return; }
+  if (b.dataset.modo === "traspaso") { const m = enPesos() > 0 ? inputFmt(enPesos()) : ""; limpiar(); $("nuevo").close(); hojaTraspaso(undefined, m); return; }
   P.modo = b.dataset.modo; P.cuenta = null; P.cajon = null;
   if (P.modo === "ingreso") {
     P.usd = false; // income is always in pesos and one person's
@@ -413,7 +413,7 @@ $("form").addEventListener("submit", ev => {
 // Copies the expense being edited as a new one dated today, at today's rate if it was in dollars.
 $("repetirHoy").onclick = () => {
   if (P.usd && cotizacion(P.casa)) { P.cotizManual = false; dibujar(); }
-  $("fecha").value = hoyIso(); P.fijada = false; dibujar();
+  $("fecha").value = hoyIso(); $("previas").value = "0"; P.fijada = false; dibujar(); // a new purchase has every installment ahead
   const monto = montoValido();
   if (monto == null || !guardarGasto(datos(monto, hoyIso()), null, true)) return;
   limpiar();

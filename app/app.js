@@ -3,7 +3,7 @@ import { CAT, MEDIO, resumen, resumenHogar, resumenCompartido, movimientosDelMes
 import { S, ahora, hogar, persona, guardar, cuandoGuarda, pref, guardarPref, leer, demo, cobros } from "./almacen.js";
 import { $, el, svg, icono, ic, fmt, pesos, inputFmt, usd, cap, mes, mesAnio, mesCorto, hoyIso, iso, fechaCorta, fechaLarga, say, cerrar, panel, hoja, hojaAbierta, refrescarHoja, opciones, calm } from "./ui.js";
 import { V, esMesActual, yo, pareja, quien, cls, nombre, nombrePareja, tuPareja, deParejaTxt, av, etiqueta, miParte, txtQuien, botonQuien, pc, anchoColumna, gastosVista, movs, fijosVista, saldoHoy, montoVista, aFavor, fraseSaldo, etiquetaCat,
-  cotizacion, medida, guardarGasto, decir, borrarDe, aplicarFijos, sinIngresos, sinAviso, divisionPara, alEditar, fila, filaIngreso, grande, seccion, conTarjeta } from "./comun.js";
+  cotizacion, medida, guardarGasto, decir, borrarDe, aplicarFijos, sinIngresos, sinAviso, divisionPara, alEditar, fila, filaIngreso, grande, seccion, conTarjeta, conCuenta } from "./comun.js";
 import { leerPendiente, nuevoPendiente, repartir, reglaPara, nuevaRegla, costumbre, categoriaDe, gastoDePendiente, VECES_PARA_REGLA, motivoCobro, ingresoDePendiente, reglaIgnorar } from "./bandeja.js";
 import { acumulado } from "./plata.js";
 import { heroLibre, miLibre, hayCuentas, paginaCuentas, editarCuenta, hojaTraspaso, hojaCuentaDe } from "./cuentas.js";
@@ -272,7 +272,7 @@ function recibir(lista, { callado = false } = {}) {
   const leidos = [];
   for (const p of lista) leidos.push(p.leido ? p : leerPendiente(p, S.gastos, [...S.pendientes, ...leidos], S));
   const antes = S.gastos, r = repartir(leidos, { gastos: S.gastos, reglas: S.reglas, division: divisionPara, cotizacion: cotizacion("tarjeta"), esHormiga: c => !!CAT[c]?.h, cobros: { solos: cobros.solos(), privado: cobros.privados() ? yo() : null, de: sobreCobros } });
-  const ids = new Set(r.pendientes.map(p => p.id)), nuevos = r.gastos.filter(g => !antes.some(x => x.id === g.id)).map(conTarjeta), entro = r.ingresos.filter(x => !S.ingresos.some(i => i.id === x.id));
+  const ids = new Set(r.pendientes.map(p => p.id)), nuevos = r.gastos.filter(g => !antes.some(x => x.id === g.id)).map(conTarjeta), entro = r.ingresos.filter(x => !S.ingresos.some(i => i.id === x.id)).map(conCuenta);
   const privados = new Set(entro.filter(x => x.privado).map(x => x.id)); // their notice goes too, see sinAviso
   if (!guardar({ pendientes: [...S.pendientes.filter(p => !ids.has(p.id)), ...r.pendientes.filter(p => !privados.has(`p:${p.id}`))], ...(nuevos.length ? { gastos: [...antes, ...nuevos] } : {}), ...(entro.length ? { ingresos: [...S.ingresos, ...entro] } : {}) })) return;
   // Undoing sends them to Para revisar: deleting the notice as well would lose it, and leaving it unread would note it again.
@@ -322,7 +322,7 @@ function salir(tarjeta, fn) {
 const descartar = p => { const d = guardar({ pendientes: S.pendientes.map(x => x.id === p.id ? { ...x, estado: "descartado", ...(x.tipo === "desconocido" ? { texto: "" } : {}) } : x) }); if (d) say("Descartado.", "", [["Deshacer", d]]); };
 const respondido = p => S.pendientes.map(x => x.id === p.id ? { ...x, estado: "anotado" } : x);
 function anotarIngreso(p) {
-  const x = ingresoDePendiente(p, { privado: cobros.privados() && p.pago === yo() });
+  const x = conCuenta(ingresoDePendiente(p, { privado: cobros.privados() && p.pago === yo() }));
   const d = guardar({ ingresos: [...S.ingresos.filter(i => i.id !== x.id), x], pendientes: respondido(p), ...sinAviso(x) });
   if (d) say(`Ingreso guardado: ${fmt(p.monto)}.${x.privado ? " Solo lo ves vos." : ""}`, "", [["Deshacer", d]]);
 }
@@ -593,8 +593,8 @@ function anotarDichos(lista) {
     const d = leerDicho(p.texto, yo(), hogar().nombres);
     if (!d?.monto || d.usd) continue;
     const fecha = iso(new Date(p.recibido)), id = `p:${p.id}`;
-    if (d.tipo === "ingreso") entro.push({ id, ts: Date.now(), monto: d.monto, concepto: d.nota || "Ingreso", fecha, de: yo(), auto: true, ...(cobros.privados() ? { privado: true } : {}) });
-    else gastos.push({ id, ...gastoSuelto(d, fecha), ts: Date.now() });
+    if (d.tipo === "ingreso") entro.push(conCuenta({ id, ts: Date.now(), monto: d.monto, concepto: d.nota || "Ingreso", fecha, de: yo(), auto: true, ...(cobros.privados() ? { privado: true } : {}) }));
+    else gastos.push(conTarjeta({ id, ...gastoSuelto(d, fecha), ts: Date.now() }));
     ps.push({ ...p, leido: true, estado: "anotado", solo: true, monto: d.monto, moneda: "ARS", comercio: d.nota, fecha, tipo: d.tipo === "ingreso" ? "ingreso" : "consumo", cuotas: null });
   }
   if (!ps.length) return [];
@@ -641,7 +641,7 @@ if (enlace && !demo) {
   bloqueo.cuandoAbra(() => {
     if (!enlace.guardar || enlace.usd) { cargar.cargarCon(enlace); return; }
     if (enlace.tipo === "gasto") { guardarGasto(gastoSuelto(enlace, hoyIso()), null, true); return; }
-    const d = guardar({ ingresos: [...S.ingresos, { id: crypto.randomUUID(), ts: Date.now(), monto: enlace.monto, concepto: enlace.nota || "Ingreso", fecha: hoyIso(), de: yo() }] });
+    const d = guardar({ ingresos: [...S.ingresos, conCuenta({ id: crypto.randomUUID(), ts: Date.now(), monto: enlace.monto, concepto: enlace.nota || "Ingreso", fecha: hoyIso(), de: yo() })] });
     if (d) say(`Ingreso guardado: ${fmt(enlace.monto)}.`, "", [["Deshacer", d]]);
   });
 }
