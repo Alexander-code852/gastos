@@ -35,7 +35,7 @@ export function paginaMetas() {
     el("div", "metas-g", ...(S.metas.length ? S.metas.map(m => {
       const r = resumenMeta(m, S.aportes, ahora());
       return el("section", "card", { "aria-label": m.nombre }, el("button", "line", { onclick: () => hojaMeta(m.id) }, el("span", "grow", el("b", null, m.nombre), el("span", null, `${plata(m)(r.juntado)} de ${plata(m)(m.objetivo)}${m.fecha ? ` · para ${mesAnio(+m.fecha.slice(0, 4), m.fecha.slice(5, 7) - 1).toLowerCase()}` : ""}`)), el("b", "num pct", `${r.pct} %`)),
-        avance(m, r), el("div", "sub", estado(r, plata(m))), el("button", "btn soft ancho", { style: { marginTop: "14px" }, onclick: () => hojaAporte(m.id) }, "Sumar un aporte"));
+        avance(m, r), el("div", "pie", el("div", "sub", ...estado(r, plata(m)).split(" · ").map(t => el("div", null, t))), el("button", "btn soft", { onclick: () => hojaAporte(m.id), "aria-label": `Sumar un aporte a ${m.nombre}` }, "Aportar")));
     }) : [el("div", "card", el("p", "empty", "Todavía no hay metas. Pongan un nombre y cuánto quieren juntar, y cada uno suma cuando puede."))])),
     el("button", "btn ancho", { onclick: () => hojaEditarMeta() }, "Nueva meta")];
 }
@@ -48,7 +48,7 @@ function hojaMeta(id) {
     const r = resumenMeta(m, S.aportes, ahora());
     return [
       el("div", "card ajusta", el("div", "lbl", `Juntaron, de una meta de ${plata(m)(m.objetivo)}`), grande(r.juntado, "s", plata(m)), avance(m, r), el("div", "leg", ...[yo(), pareja()].map(p => el("div", null, el("i", null, { style: { background: `var(--${p === yo() ? "yo" : "pa"})` } }), p === yo() ? "Pusiste vos" : `Puso ${nombrePareja()}`, el("b", "num", plata(m)(r[p]))))),
-        el("div", "sub", { style: { marginTop: "12px" } }, estado(r, plata(m)), m.fecha ? ` · Hasta el ${fechaCorta(m.fecha)}` : "")),
+        el("div", "sub", { style: { marginTop: "12px" } }, estado(r, plata(m)), m.fecha ? ` · Hasta el ${fechaCorta(m.fecha).replaceAll(" ", "\u00a0")}` : "")),
       el("button", "btn ancho", { onclick: () => hojaAporte(id) }, "Sumar un aporte"),
       el("div", "list", ...(r.lista.length ? [...r.lista].sort(orden).map(x => el("div", "fila", av(x.de), el("span", "grow", nombre(x.de), el("span", null, fechaCorta(x.fecha) + (x.pesos ? ` · ${fmt(x.pesos)} a ${fmt(x.cotizacion)}` : ""))), el("span", "num", plata(m)(x.monto)),
         el("button", "x mini-x", { "aria-label": `Borrar el aporte de ${plata(m)(x.monto)}`, onclick: () => borrarAporte(x) }, icono("x")))) : [el("p", "empty", "Todavía no hay aportes.")])),

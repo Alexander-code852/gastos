@@ -8,7 +8,7 @@ import { campo, entrada, formulario, boton, enviar, alerta, cerrarHoja, revisar 
 
 const viaje = id => S.viajes.find(v => v.id === id);
 const deshacer = d => [["Deshacer", d]];
-const fechas = v => v.desde === v.hasta ? fechaCorta(v.desde) : `${fechaCorta(v.desde)} al ${fechaCorta(v.hasta)}`;
+const fechas = v => v.desde === v.hasta ? fechaCorta(v.desde) : v.desde.slice(0, 7) === v.hasta.slice(0, 7) && fechaCorta(v.desde).includes(" ") ? `${+v.desde.slice(8)} al ${fechaCorta(v.hasta)}` : `${fechaCorta(v.desde)} al ${fechaCorta(v.hasta)}`;
 const cuando = r => r.estado === "durante" ? "En curso" : r.estado === "antes" ? r.faltan === 1 ? "Falta 1 día" : `Faltan ${r.faltan} días` : "Terminó";
 
 export function paginaViajes() {
@@ -24,7 +24,7 @@ export function tarjetaViaje() {
   const h = hoyIso(), v = S.viajes.find(x => x.desde <= h && h <= x.hasta);
   if (!v) return null;
   const r = resumenViaje(v, S.gastos, ahora());
-  return el("button", "card line", { onclick: () => hojaViaje(v.id) }, el("span", "ic", icono("avion")), el("span", "grow", el("b", null, v.nombre), el("span", null, r.queda == null ? "En curso" : r.queda >= 0 ? `Quedan ${fmt(r.queda)} de ${fmt(v.presupuesto)}` : `${fmt(-r.queda)} más que lo previsto`)), el("b", "num", fmt(r.total)), icono("chev"));
+  return el("button", "card line", { onclick: () => hojaViaje(v.id) }, el("span", "ic", icono("avion")), el("span", "grow", el("b", null, v.nombre), el("span", null, r.queda == null ? "En curso" : r.queda >= 0 ? `Quedan ${fmt(r.queda)}` : `${fmt(-r.queda)} más que lo previsto`)), el("b", "num", fmt(r.total)), icono("chev"));
 }
 export function hojaViaje(id) {
   if (!viaje(id)) return;
