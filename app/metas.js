@@ -37,7 +37,7 @@ export function paginaMetas() {
       return el("section", "card", { "aria-label": m.nombre }, el("button", "line", { onclick: () => hojaMeta(m.id) }, el("span", "grow", el("b", null, m.nombre), el("span", null, `${plata(m)(r.juntado)} de ${plata(m)(m.objetivo)}${m.fecha ? ` · para ${mesAnio(+m.fecha.slice(0, 4), m.fecha.slice(5, 7) - 1).toLowerCase()}` : ""}`)), el("b", "num pct", `${r.pct} %`)),
         avance(m, r), el("div", "sub", estado(r, plata(m))), el("button", "btn soft ancho", { style: { marginTop: "14px" }, onclick: () => hojaAporte(m.id) }, "Sumar un aporte"));
     }) : [el("div", "card", el("p", "empty", "Todavía no hay metas. Pongan un nombre y cuánto quieren juntar, y cada uno suma cuando puede."))])),
-    el("button", "btn ancho", { onclick: () => hojaEditar() }, "Nueva meta")];
+    el("button", "btn ancho", { onclick: () => hojaEditarMeta() }, "Nueva meta")];
 }
 
 function hojaMeta(id) {
@@ -52,7 +52,7 @@ function hojaMeta(id) {
       el("button", "btn ancho", { onclick: () => hojaAporte(id) }, "Sumar un aporte"),
       el("div", "list", ...(r.lista.length ? [...r.lista].sort(orden).map(x => el("div", "fila", av(x.de), el("span", "grow", nombre(x.de), el("span", null, fechaCorta(x.fecha) + (x.pesos ? ` · ${fmt(x.pesos)} a ${fmt(x.cotizacion)}` : ""))), el("span", "num", plata(m)(x.monto)),
         el("button", "x mini-x", { "aria-label": `Borrar el aporte de ${plata(m)(x.monto)}`, onclick: () => borrarAporte(x) }, icono("x")))) : [el("p", "empty", "Todavía no hay aportes.")])),
-      el("div", "actions", el("button", "btn soft ancho", { onclick: () => hojaEditar(m) }, "Editar"), el("button", "btn soft ancho peligro", { onclick: () => borrarMeta(m) }, "Borrar"))];
+      el("div", "actions", el("button", "btn soft ancho", { onclick: () => hojaEditarMeta(m) }, "Editar"), el("button", "btn soft ancho peligro", { onclick: () => borrarMeta(m) }, "Borrar"))];
   });
 }
 function borrarAporte(x) {
@@ -66,13 +66,14 @@ function borrarMeta(m) {
   say(`Borraste la meta ${m.nombre} y sus aportes.`, "", [["Deshacer", d]]);
 }
 
-function hojaEditar(m) {
+export function hojaEditarMeta(m, sugerida = {}) {
   let moneda = m?.moneda ?? "ARS";
   const conAportes = m && S.aportes.some(a => a.meta === m.id);
   hoja(m ? "Editar la meta" : "Nueva meta", () => {
-    const nom = entrada({ value: m?.nombre ?? "", maxLength: 40, placeholder: "Vacaciones, heladera, auto…" }), obj = entrada({ value: m ? inputFmt(m.objetivo) : "", inputMode: "decimal", placeholder: "" }), fecha = entrada({ type: "date", value: m?.fecha ?? "" }), err = el("p", "error", { role: "alert" });
+    const nom = entrada({ value: m?.nombre ?? sugerida.nombre ?? "", maxLength: 40, placeholder: "Vacaciones, heladera, auto…" }), obj = entrada({ value: m ? inputFmt(m.objetivo) : sugerida.objetivo ? inputFmt(sugerida.objetivo) : "", inputMode: "decimal", placeholder: "" }), fecha = entrada({ type: "date", value: m?.fecha ?? "" }), err = el("p", "error", { role: "alert" });
     const caja = el("div", "chips", { role: "radiogroup", "aria-label": "Moneda" }), pintar = () => { opciones(caja, [["ARS", "Pesos"], ["USD", "Dólares"]], moneda, v => { moneda = v; pintar(); }); obj.placeholder = moneda === "USD" ? "Por ejemplo 2.000" : "Por ejemplo 1.500.000"; };
     pintar();
+    const aparte = el("input", null, { type: "checkbox", checked: !!m?.enCuentas });
     return [el("form", null, { noValidate: true, onsubmit: e => {
       e.preventDefault();
       const v = parseMonto(obj.value), falta = !nom.value.trim() ? ["Poné un nombre, por ejemplo Vacaciones.", nom] : isNaN(v) ? ["Escribí cuánto quieren juntar.", obj] : null;
@@ -80,11 +81,12 @@ function hojaEditar(m) {
       if ($("hoja").classList.contains("closing")) return;
       const n = { ...(m ?? { id: crypto.randomUUID(), ts: Date.now() }), nombre: nom.value.trim(), objetivo: v };
       if (moneda === "USD") n.moneda = "USD"; else delete n.moneda;
+      if (aparte.checked) n.enCuentas = true; else delete n.enCuentas;
       if (fecha.value) n.fecha = fecha.value; else delete n.fecha;
       if (!guardar({ metas: m ? S.metas.map(x => x.id === m.id ? n : x) : [...S.metas, n] })) return;
       cerrar($("hoja"));
       say(m ? "Meta actualizada." : `Meta creada: ${n.nombre}.`);
-    } }, campo("Para qué", nom), conAportes ? null : el("div", "campo", "En qué ahorran", caja), campo(conAportes ? `Cuánto quieren juntar, en ${moneda === "USD" ? "dólares" : "pesos"}` : "Cuánto quieren juntar", obj), campo("Para cuándo (opcional)", fecha), err, enviar("Guardar"))];
+    } }, campo("Para qué", nom), conAportes ? null : el("div", "campo", "En qué ahorran", caja), campo(conAportes ? `Cuánto quieren juntar, en ${moneda === "USD" ? "dólares" : "pesos"}` : "Cuánto quieren juntar", obj), campo("Para cuándo (opcional)", fecha), el("label", "check", aparte, "La plata está en una de nuestras cuentas"), el("p", "sub", "Si lo marcás, lo que juntaron se descuenta de lo que tienen libre."), err, enviar("Guardar"))];
   });
 }
 

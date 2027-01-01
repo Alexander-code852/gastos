@@ -85,3 +85,7 @@
 ## Etapa 11
 - [x] **44. Cobros que se anotan solos** (avisos.js, bandeja.js, app.js, cargar.js, ajustes.js, cobros.test.mjs).
 - [ ] **45. Probar con avisos de cobro reales.**
+
+## Etapa 13
+- [x] **46. Rediseño 2, cuentas, plan, cuotas libres y lista de compras** (plata.js, cuentas.js, plan.js, compras.js, lineas.js, style.css y pantallas).
+- [ ] **47. Probar en los dos teléfonos y publicar** (antes, guardar una copia desde cada uno).

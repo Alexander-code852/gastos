@@ -2,7 +2,7 @@
 import { CAT, MEDIO, otraPersona, parteDe, vista, vistaFijos, movimientosDelMes, resumen, saldo, limitesDe, avisoPresupuesto, estadoPresupuesto, porDia, fijosParaAnotar, parteIngresos } from "./logic.js";
 import { tarjetaPara, noLeidos } from "./calculos.js";
 import { S, ahora, hogar, persona, guardar, pref, guardarPref, meta, leer } from "./almacen.js";
-import { el, icono, ic, fmt, pesos, usd, fechaCorta, hoyIso, mes, say, deslizable, opciones } from "./ui.js";
+import { $, el, icono, ic, fmt, pesos, usd, fechaCorta, hoyIso, mes, say, cerrar, hoja, deslizable } from "./ui.js";
 
 export const V = { y: ahora().getFullYear(), m: ahora().getMonth(), filtro: pref("gastos.filtro", "todos") };
 if (!["todos", "yo", "pareja", "ab"].includes(V.filtro)) V.filtro = "todos";
@@ -21,7 +21,9 @@ export function av(p, extra = "") {
   const foto = p !== "ab" && persona(p).foto;
   return el("span", `av ${cls(p)} ${extra}`, { "aria-hidden": "true", ...(foto ? { style: { backgroundImage: `url("${foto}")` } } : {}) }, foto ? "" : p === "ab" ? `${inicial(S.yo)}+${inicial(pareja())}` : inicial(p));
 }
-export const etiqueta = (de, privado) => privado ? el("span", "tag priv", icono("candado"), "Solo vos") : el("span", `tag ${cls(de)}`, de === "ab" ? "Compartido" : de === S.yo ? "Mío" : nombrePareja());
+// Whose it is, as faces: one, or the two together when it is shared.
+export const caras = (de, clase = "sm") => el("span", "avs", ...(de === "ab" ? [S.yo, pareja()] : [de]).map(p => av(p, clase)));
+export const etiqueta = (de, privado) => { const e = caras(de); if (privado) e.prepend(icono("candado")); e.append(el("span", "vh", privado ? "Solo vos" : de === "ab" ? "Compartido" : de === S.yo ? "Mío" : nombrePareja())); return e; };
 // The split as this phone's person sees it: `parte` is always the percentage of "a".
 export const miParte = parte => S.yo === "a" ? parte : 100 - parte;
 // The split a new shared expense gets. The percentage is fixed when it is saved: income loaded later never changes accounts already settled.
@@ -39,10 +41,20 @@ export function faltaIngreso(fecha = hoyIso()) {
 }
 export const quien = (f = V.filtro) => ({ todos: "todos", yo: S.yo, pareja: pareja(), ab: "ab" })[f];
 
-export function filtro(render) {
-  const caja = el("div", "seg", { role: "radiogroup", "aria-label": "De quién ver los gastos" });
-  opciones(caja, [["todos", "Los dos"], ["yo", "Yo"], ["pareja", nombrePareja()], ["ab", "Compartido"]], V.filtro, f => { V.filtro = f; guardarPref("gastos.filtro", f); render(); }, "");
-  return caja;
+// Whose money is being looked at: one button that opens the four options.
+export const txtQuien = (f = V.filtro) => ({ todos: "Los dos", yo: "Lo mío", pareja: `Lo de ${tuPareja()}`, ab: "Lo compartido" })[f];
+const carasQuien = f => f === "yo" ? caras(S.yo, "") : f === "pareja" ? caras(pareja(), "") : caras("ab", "");
+export function elegirQuien(render) {
+  hoja("Qué querés ver", () => [el("div", "list", ...[["todos", "Todo lo de ustedes, junto"], ["yo", "Lo tuyo y tu parte de lo compartido"], ["pareja", `Lo de ${tuPareja()} y su parte de lo compartido`], ["ab", "Solo los gastos de los dos"]].map(([f, sub]) =>
+    el("button", "fila", { "aria-pressed": String(V.filtro === f), onclick: () => { V.filtro = f; guardarPref("gastos.filtro", f); cerrar($("hoja")); render(); } }, carasQuien(f), el("span", "grow", txtQuien(f), el("span", null, sub)), V.filtro === f ? icono("tilde") : null)))]);
+}
+export const botonQuien = (render, clase = "quien") => el("button", clase, { onclick: () => elegirQuien(render), "aria-label": `Viendo ${txtQuien().toLowerCase()}. Cambiar` }, clase === "quien" ? carasQuien(V.filtro) : caras(V.filtro === "yo" ? S.yo : V.filtro === "pareja" ? pareja() : "ab"), txtQuien(), icono("abajo"));
+
+// Width of one column of the page: charts are drawn to measure. 1000px is the same number as in style.css.
+export const pc = matchMedia("(min-width: 1000px)");
+export function anchoColumna() {
+  const w = $("pagina").clientWidth || Math.min(560, innerWidth) - 40;
+  return pc.matches ? (w - 56) / 2 : w;
 }
 
 /* ---------- numbers ---------- */
@@ -163,7 +175,7 @@ export function fila(g, { fecha = true, detalle = false } = {}) {
   const charla = g.de === "ab" ? S.comentarios.filter(c => c.gasto === g.id).length : 0, nuevos = charla ? sinLeer().filter(c => c.gasto === g.id).length : 0;
   const monto = fmt(g.entero != null ? g.monto : montoVista(g));
   const row = el("div", "it", el("button", "edit", { onclick: () => editar(g.id) }, ic(g.cat),
-    el("span", "grow", el("b", null, titulo), el("span", "meta", g.auto && icono("zap", "zap"), el("span", null, g.auto && el("span", "vh", "Se anotó solo. "), g.privado && el("span", "vh", "Privado, solo lo ves vos. "), partes.filter(Boolean).join(" · "))), charla > 0 && el("span", `charla ${nuevos ? "nueva" : ""}`, icono("globo"), String(charla), el("span", "vh", nuevos ? ` comentarios, ${nuevos} sin leer` : " comentarios"), nuevos > 0 && el("span", null, { "aria-hidden": "true" }, "nuevo"))),
+    el("span", "grow", el("b", null, titulo), el("span", "meta", g.auto && icono("zap", "zap"), el("span", null, g.auto && el("span", "vh", "Se anotó solo. "), g.privado && el("span", "vh", "Privado, solo lo ves vos. "), partes.filter(Boolean).join(" · "))), charla > 0 && el("span", `charla ${nuevos ? "nueva" : ""}`, icono("globo"), String(charla), el("span", "vh", nuevos ? ` comentarios, ${nuevos} sin leer` : " comentarios"), nuevos > 0 && el("span", null, { "aria-hidden": "true" }, `· ${nuevos === 1 ? "1 nuevo" : `${nuevos} nuevos`}`))),
     el("span", "am", el("b", "num", monto), etiqueta(g.de, g.privado))),
   el("button", "del", { "aria-label": `Borrar ${titulo} ${monto}`, onclick: () => borrarGasto(g.id) }, "Borrar"));
   deslizable(row, () => borrarGasto(g.id));

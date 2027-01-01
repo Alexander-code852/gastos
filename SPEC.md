@@ -210,3 +210,14 @@ export function fijosPendientes(fijos, hoy) { ... }
 - **Datos:** claves nuevas `gastos.tarjetas`, `gastos.viajes` y `gastos.comentarios`; copia en versión 7 (las 1 a 6 se siguen restaurando).
 - **Éxito:** tests en verde; cada mejora probada en el navegador, en claro y oscuro, sin desborde entre 320 y 1280 px; permisos de la base en PGlite; recorrido contra el servidor real con cuentas de prueba; `VERSION` subida.
 - **Falta probar:** un iPhone (Face ID, atajos y Siri), la lectura de un ticket real (falta la clave) y un aviso programado que llegue a un teléfono.
+
+## Etapa 13: rediseño 2, cuentas y plan (pedido 2027-01-01)
+- **Diseño:** neutros y un azul; celeste para la pareja y ámbar solo para avisar. Tipografía Geist. Listas sin cajas. Claro y oscuro por igual. Pestañas: Inicio, Gastos, De a dos y Plan; Ajustes y Cuentas desde Inicio (en pantalla ancha, en la barra lateral).
+- **Cuentas:** se anota el saldo una vez y se mueve con lo que se carga desde ese momento. Sin conexión con bancos. El crédito no descuenta hasta pagar el resumen. Hay traspasos (no son gasto), compra de dólares, ajuste de saldo y cuentas que solo ve su dueño.
+- **Libre hasta el cobro:** saldo en pesos, menos lo que falta pagar antes del próximo cobro, menos lo apartado para metas (solo las marcadas "en nuestras cuentas"). Sin cuentas cargadas no se muestra: no se inventan números.
+- **Cuotas:** de 1 a 60, por el total o por el valor de cada una. `previas` guarda las que ya estaban pagas al cargar la compra; no cuentan en el resumen, los meses ni el saldo entre los dos.
+- **Plan:** agenda de 30 días, límites, metas, tarjetas, fijos sugeridos y "¿Lo compramos?" (estimación con el promedio de los últimos meses).
+- **Lista de compras:** compartida, recuerda precios y se convierte en un gasto.
+- **Datos:** cuentas, traspasos, compras y día de cobro van en `ajustes` con ids `cuenta|`, `traspaso|`, `compra|` y `plan|`. El servidor no cambia y la versión 28 los ignora.
+- **Éxito:** tests en verde; cada pantalla usada en el navegador, en claro y oscuro, sin desborde entre 320 y 1600 px.
+- **Falta probar:** un iPhone real y dos teléfonos reales con Supabase.

@@ -1,10 +1,15 @@
-import { CAT, MEDIO, resumen, resumenHogar, resumenCompartido, movimientosDelMes, pagoParaSaldar, variacionMes, limitesDe, porDia, estadoPresupuesto, serieMensual, compararCategorias, escalaY,
+import { CAT, MEDIO, resumen, resumenHogar, resumenCompartido, movimientosDelMes, pagoParaSaldar, variacionMes, limitesDe, porDia, estadoPresupuesto, serieMensual, escalaY,
   frecuentes, buscar, leerIPC, aPesosDe, repetirIngresos, gastoPorDia, cuotasPendientes, referenciaRitmo, ritmoMes, gastoVariable, parseMonto } from "./logic.js";
 import { S, ahora, hogar, persona, guardar, cuandoGuarda, pref, guardarPref, leer, demo, cobros } from "./almacen.js";
 import { $, el, svg, icono, ic, fmt, pesos, inputFmt, usd, cap, mes, mesAnio, mesCorto, hoyIso, iso, fechaCorta, fechaLarga, say, cerrar, panel, hoja, hojaAbierta, refrescarHoja, opciones, calm } from "./ui.js";
-import { V, esMesActual, yo, pareja, quien, cls, nombre, nombrePareja, tuPareja, deParejaTxt, av, etiqueta, miParte, filtro, gastosVista, movs, fijosVista, saldoHoy, montoVista, aFavor, fraseSaldo, etiquetaCat,
+import { V, esMesActual, yo, pareja, quien, cls, nombre, nombrePareja, tuPareja, deParejaTxt, av, etiqueta, miParte, txtQuien, botonQuien, pc, anchoColumna, gastosVista, movs, fijosVista, saldoHoy, montoVista, aFavor, fraseSaldo, etiquetaCat,
   cotizacion, medida, guardarGasto, decir, borrarDe, aplicarFijos, sinIngresos, sinAviso, divisionPara, alEditar, fila, filaIngreso, grande, seccion, conTarjeta } from "./comun.js";
 import { leerPendiente, nuevoPendiente, repartir, reglaPara, nuevaRegla, costumbre, categoriaDe, gastoDePendiente, VECES_PARA_REGLA, motivoCobro, ingresoDePendiente, reglaIgnorar } from "./bandeja.js";
+import { acumulado } from "./plata.js";
+import { heroLibre, miLibre, hayCuentas, paginaCuentas, editarCuenta, hojaTraspaso, hojaCuentaDe } from "./cuentas.js";
+import { agenda, paginaComprar } from "./plan.js";
+import { seccionCompras } from "./compras.js";
+import { lineaContra } from "./lineas.js";
 import * as cargar from "./cargar.js";
 import * as aj from "./ajustes.js";
 import * as nube from "./nube.js";
@@ -20,13 +25,15 @@ import * as bloqueo from "./bloqueo.js";
 import { leerEnlace, leerDicho, esDicho } from "./calculos.js";
 
 const IPC_URL = "https://api.argentinadatos.com/v1/finanzas/indices/inflacion";
-// page: [tab that stays lit, where "back" goes, has the month's name on top]
-const RUTAS = { inicio: ["inicio", null, true], gastos: ["gastos", null, true], revisar: ["gastos", "gastos", false], compartido: ["compartido", null, true], meses: ["meses", null, true],
-  presupuestos: ["presupuestos", "ajustes", true], metas: ["metas", "ajustes", false], fijos: ["ajustes", "ajustes", false], ajustes: ["ajustes", "inicio", false], fuentes: ["ajustes", "ajustes", false],
-  tarjetas: ["ajustes", "ajustes", false], viajes: ["ajustes", "ajustes", false], resumen: ["meses", "meses", true] };
-const cols = aj.cols, pc = matchMedia("(min-width: 1000px)"); // two columns and a side bar with names; same number as style.css
+// page: [tab that stays lit, where "back" goes]
+const RUTAS = { inicio: ["inicio", null], gastos: ["gastos", null], meses: ["gastos", null], revisar: ["gastos", "inicio"], resumen: ["gastos", "meses"], compartido: ["compartido", null],
+  plan: ["plan", null], presupuestos: ["plan", null], metas: ["plan", null], tarjetas: ["plan", null], comprar: ["plan", "plan"], fijos: ["plan", "plan"], viajes: ["plan", "plan"],
+  cuentas: ["cuentas", "inicio"], ajustes: ["ajustes", "inicio"], fuentes: ["ajustes", "ajustes"] };
+const EN_PLAN = [["plan", "Agenda"], ["presupuestos", "Límites"], ["metas", "Metas"], ["tarjetas", "Tarjetas"]];
+const cols = aj.cols;
 pc.addEventListener("change", () => render());
-let ruta = "inicio", vistaGastos = "lista", origen = null;
+let ruta = "inicio", vistaGastos = "lista", origen = null, buscando = false;
+const filtros = { medio: null, cat: null };
 
 function ir(r) {
   if (hojaAbierta()) cerrar($("hoja"));
@@ -40,7 +47,8 @@ function navegar(r) {
   if (ruta === "resumen" && r !== ruta) devolverMes();
   origen = RUTAS[r][1] && !RUTAS[ruta][1] ? ruta : RUTAS[r][1];
   ruta = r;
-  if (r !== "gastos") $("buscar").value = "";
+  if (r !== "gastos") { $("buscar").value = ""; buscando = false; filtros.medio = filtros.cat = null; }
+  if (r === "inicio") { V.y = ahora().getFullYear(); V.m = ahora().getMonth(); } // Inicio is always about today
   if (!RUTAS[r][1]) guardarPref("gastos.pantalla", r);
   render();
   scrollTo(0, 0);
@@ -53,18 +61,27 @@ $("mas").onclick = () => cargar.nuevoGasto();
 /* ---------- header ---------- */
 const pendientesMios = () => S.pendientes.filter(p => p.estado === "pendiente" && (p.pago === yo() || !nube.conectada())).sort((a, b) => (b.fecha ?? "").localeCompare(a.fecha ?? "") || (b.hora ?? "").localeCompare(a.hora ?? "") || b.recibido - a.recibido);
 
+const TITULOS = { gastos: "Gastos", meses: "Gastos", revisar: "Para revisar", compartido: "De a dos", plan: "Plan", presupuestos: "Plan", metas: "Plan", tarjetas: "Plan", comprar: "¿Lo compramos?", fijos: "Gastos fijos", viajes: "Viajes y eventos", cuentas: "Cuentas", ajustes: "Ajustes", fuentes: "Fuentes", resumen: "El mes de a dos" };
+const botonMes = () => el("button", "chip", { onclick: elegirMes, "aria-label": `${mesAnio(V.y, V.m)}. Cambiar de mes` }, V.y === ahora().getFullYear() ? cap(mes(V.y, V.m)) : mesAnio(V.y, V.m), icono("abajo"));
 function cabecera() {
-  const [, atras, conMes] = RUTAS[ruta], h = hogar();
-  const saludo = !esMesActual() ? "Los dos" : h.nombres[yo()] ? `Hola, ${h.nombres[yo()]}` : "Hola";
-  const titulo = { inicio: { todos: saludo, yo: "Lo mío", pareja: `Lo de ${tuPareja()}`, ab: "Lo compartido" }[V.filtro], gastos: "Gastos", revisar: "Para revisar", compartido: "Compartido", meses: "Meses",
-    presupuestos: "Presupuestos", fijos: "Gastos fijos", metas: "Metas en común", ajustes: "Ajustes", fuentes: "Fuentes", tarjetas: "Tarjetas", viajes: "Viajes y eventos", resumen: "El mes de a dos" }[ruta];
-  const arriba = conMes ? el("button", "mes", { onclick: elegirMes, "aria-label": `${mesAnio(V.y, V.m)}. Cambiar de mes` }, mesAnio(V.y, V.m), icono("abajo")) : ruta === "revisar" ? el("span", "lbl", "Avisos detectados") : null;
-  const base = miParte(h.division);
-  const der = ruta === "revisar" ? el("button", "btn soft", { onclick: () => ir("fuentes") }, "Fuentes")
-    : ruta === "compartido" ? el("button", "btn soft", { onclick: aj.hojaPersonas, "aria-label": `${h.porIngresos ? "Se divide según ingresos" : `Se divide ${base} y ${100 - base}`}. Cambiar` }, h.porIngresos ? "Según ingresos" : `${base} / ${100 - base}`)
-    : atras ? null : el("button", "ajustes", { onclick: () => ir("ajustes"), "aria-label": "Ajustes", title: "Ajustes" }, el("span", "duo", av(yo()), av(pareja())), icono("ajustes"));
-  $("cabecera").replaceChildren(...[atras && el("button", "volver", { onclick: () => ir(origen ?? atras), "aria-label": "Volver" }, icono("back")), el("div", "grow", arriba, el("h1", null, titulo)), der].filter(Boolean));
+  const [, atras] = RUTAS[ruta], h = hogar(), base = miParte(h.division), boton = (icon, txt, fn, c = "") => el("button", c, { onclick: fn, "aria-label": txt, title: txt }, icono(icon));
+  const lupa = () => boton("lupa", "Buscar gastos", () => { if (ruta === "gastos" && buscando) { buscando = false; $("buscar").value = ""; render(); return; } buscando = true; vistaGastos = "lista"; if (ruta === "gastos") render(); else ir("gastos"); setTimeout(() => $("buscar").focus()); });
+  const der = { inicio: () => [lupa(), boton("ajustes", "Ajustes", () => ir("ajustes"), "ir-ajustes")], gastos: () => [lupa()], meses: () => [lupa()] }[ruta]?.();
+  const chip = ruta === "revisar" ? el("button", "btn soft", { onclick: () => ir("fuentes") }, "Fuentes")
+    : ruta === "cuentas" && hayCuentas() ? el("span", "hd-i", boton("mas", "Agregar una cuenta", () => editarCuenta()))
+    : ruta === "compartido" || ruta === "presupuestos" || ruta === "resumen" ? botonMes()
+    : ["plan", "comprar", "tarjetas", "cuentas"].includes(ruta) ? botonQuien(render, ruta === "comprar" ? "chip breve" : "chip") : null;
+  $("cabecera").replaceChildren(...[atras && el("button", "volver", { onclick: () => ir(origen ?? atras), "aria-label": "Volver" }, icono("back")),
+    ruta === "inicio" ? el("div", "grow", el("h1", "vh", "Inicio"), botonQuien(render)) : el("h1", "grow", TITULOS[ruta]), der ? el("span", "hd-i", ...der) : chip].filter(Boolean));
 }
+// Two or more screens under one tab, side by side.
+function solapas(items, actual, elegir, txt) {
+  const caja = el("div", "seg arriba", { role: "radiogroup", "aria-label": txt });
+  opciones(caja, items, actual, elegir, "");
+  return caja;
+}
+const enGastos = () => solapas([["lista", "Movimientos"], ["meses", "Análisis"], ["ingresos", "Ingresos"]], ruta === "meses" ? "meses" : vistaGastos === "ingresos" ? "ingresos" : "lista", v => { if (v === "meses") { ir("meses"); return; } vistaGastos = v; ir("gastos"); }, "Qué ver de los gastos");
+const enPlan = () => solapas(EN_PLAN, ruta, ir, "Qué ver del plan");
 
 function elegirMes() {
   let y = V.y;
@@ -99,7 +116,7 @@ function principal(ms, r) {
   const partes = p ? [[p, suyo ? "Solo suyos" : "Solo míos", h[p]], ["ab", `${suyo ? "Su" : "Mi"} ${mitad ? "mitad" : "parte"} de lo compartido`, h.ab]]
     : c ? [[yo(), "Pagaste vos", c[yo()]], [pareja(), `Pagó ${tuPareja()}`, c[pareja()]]]
     : [[yo(), "Vos", h[yo()]], [pareja(), nombrePareja(), h[pareja()]], ["ab", "Compartido", h.ab]];
-  return el("section", "card ajusta", { "aria-label": titulo }, el("div", "lbl", titulo, etiquetaEstado(e)), grande(r.total), el("div", "sub", sub), ...leyenda(partes));
+  return el("section", "ajusta", { "aria-label": titulo }, el("div", "sub titulo-g", titulo, etiquetaEstado(e)), grande(r.total), el("div", "sub", sub), ...leyenda(partes));
 }
 
 function tarjetaSaldo() {
@@ -128,11 +145,14 @@ function rapidos() {
 }
 
 function paginaInicio() {
-  const ms = movs(), r = resumen(ms, V.y, V.m, ahora()), ultimos = [...ms].sort(orden).slice(0, 6);
-  return cols([avisoArriba(), tarjetaCierre(ir, render), principal(ms, r), tarjetaSaldo(), tarjetaPendientes(), charla.tarjetaComentarios(), ...(esMesActual() ? [tarjetaViaje(), ...listaVence()] : [])], [
+  const ms = movs(), r = resumen(ms, V.y, V.m, ahora()), ultimos = [...ms].sort(orden).slice(0, 6), lib = miLibre();
+  // Without accounts there is nothing to say about what is left: the month's spending goes on top, and the offer to load them.
+  const invita = !hayCuentas() && pref("gastos.sinCuentas") !== "1" ? el("div", "card banner", el("p", null, "¿Cuánto les queda libre hasta el cobro? Anotá el saldo de tus cuentas y lo calcula, con lo que falta pagar."), el("div", "chips", el("button", "btn", { onclick: () => editarCuenta() }, "Agregar una cuenta"), el("button", "btn soft", { onclick: () => { guardarPref("gastos.sinCuentas", "1"); render(); } }, "Ahora no"))) : null;
+  return cols([avisoArriba(), tarjetaCierre(ir, render), lib ? heroLibre(lib, ir) : principal(ms, r), invita, tarjetaPendientes(), tarjetaSaldo(), charla.tarjetaComentarios(), tarjetaViaje(), ...listaVence()], [
+    ...(lib ? [el("button", "card line", { onclick: () => ir("meses") }, el("span", "grow", el("b", null, `Gastado en ${mes(V.y, V.m)}`), el("span", null, txtQuien())), el("span", "monto num", fmt(r.total)), icono("chev"))] : []),
     seccion(V.filtro === "yo" ? "Mis últimos gastos" : "Últimos gastos", ultimos.length ? "Ver todos" : null, ultimos.length ? () => { vistaGastos = "lista"; ir("gastos"); } : null),
     el("div", "list", ...(ultimos.length ? ultimos.map(g => fila(g)) : [el("p", "empty", `No hay gastos en ${mes(V.y, V.m)}. Tocá + para cargar el primero.`)])),
-    ...rapidos(), ...comoViene(ms, r), ...seccionHallazgos(), ...tarjetaMetas(ir)]);
+    ...rapidos()]);
 }
 
 const RITMO = { rapido: ["cerca", "Vas rápido"], justo: ["bien", "Vas al ritmo"], holgado: ["bien", "Vas holgado"] };
@@ -150,7 +170,7 @@ function comoViene(ms, r) {
     out.push(el("button", "fila", { onclick: () => { vistaGastos = "ingresos"; ir("gastos"); } }, el("span", "grow", "Ingresos", el("span", null, ing ? "Lo que entró este mes" : "Cargalos para saber cuánto queda")), ing ? el("span", "num", fmt(ing)) : null, icono("chev")));
     if (ing) out.push(el("div", "fila", el("span", "grow", ing >= r.total ? "Queda" : "Gastado de más"), el("span", "num", fmt(Math.abs(Math.round((ing - r.total) * 100) / 100)))));
   }
-  return out.length ? [seccion("Cómo viene el mes", "Presupuestos", () => { if (q !== "todos") aj.elegirPresupuesto(q); ir("presupuestos"); }), el("div", "list", ...out)] : [];
+  return out.length ? [seccion("Cómo viene el mes", "Límites", () => { if (q !== "todos") aj.elegirPresupuesto(q); ir("presupuestos"); }), el("div", "list", ...out)] : [];
 }
 
 function avisoArriba() {
@@ -167,31 +187,33 @@ function ingresosDe() {
   const k = `${V.y}-${String(V.m + 1).padStart(2, "0")}`, q = quien();
   return S.ingresos.filter(x => x.fecha.startsWith(k) && (q === "todos" || x.de === q)).sort(orden);
 }
-const COLOR = { todos: "var(--mu)", yo: "var(--yo)", pareja: "var(--pa)", ab: "var(--co)" };
+const COLOR = { todos: "var(--yo)", yo: "var(--yo)", pareja: "var(--pa)", ab: "var(--co)" };
 function barras(filas, txt, alTocar, color = COLOR.ab) {
   const max = Math.max(1, ...filas.map(([, v]) => v));
   return el("div", "list", { style: { "--c": color } }, ...(filas.length ? filas.map(([id, v]) => el(alTocar ? "button" : "div", "cat", alTocar && { onclick: () => alTocar(id) }, el("div", null, txt(id), el("span", "num", fmt(Math.round(v * 100) / 100))), el("div", "track", el("b", null, { style: { width: `${Math.max(2, v / max * 100)}%` } })))) : [el("p", "empty", "Sin gastos todavía.")]));
 }
 
+// One tap to narrow the list: each chip opens its options, and shows the choice with a way out.
+function chipFiltro(clave, txt, opcionesDe, nombreDe) {
+  const v = filtros[clave];
+  if (v) return el("button", "chip on", { onclick: () => { filtros[clave] = null; render(); }, "aria-label": `${nombreDe(v)}. Quitar este filtro` }, nombreDe(v), icono("x"));
+  return el("button", "chip", { onclick: () => hoja(txt, () => { const ops = opcionesDe(); return [el("div", "list", ...(ops.length ? ops.map(([id, n, total]) => el("button", "fila", { onclick: () => { filtros[clave] = id; cerrar($("hoja")); render(); } }, clave === "cat" ? ic(id) : null, el("span", "grow", n), el("span", "num", fmt(Math.round(total * 100) / 100)))) : [el("p", "empty", "Sin gastos este mes.")]))]; }) }, txt, icono("abajo"));
+}
+const pasaFiltro = g => (!filtros.medio || g.medio === filtros.medio) && (!filtros.cat || g.cat === filtros.cat);
 function paginaGastos() {
   const q = $("buscar").value.trim();
   if (q) return resultados(q);
-  const ms = movs(), r = resumen(ms, V.y, V.m, ahora()), vistas = el("div", "chips one-row vistas", { role: "radiogroup", "aria-label": "Qué ver" });
-  opciones(vistas, [["lista", "Lista"], ["categorias", "Categorías"], ["calendario", "Calendario"], ["ingresos", "Ingresos"]], vistaGastos, v => { vistaGastos = v; render(); });
-  const porCat = () => [seccion("Por categoría", fmt(r.total)), barras(r.porCat, etiquetaCat, id => hojaCategoria(id), COLOR[V.filtro])];
-  if (vistaGastos === "categorias") return cols([vistas, ...porCat()], [seccion("Por medio de pago"), barras(r.porMedio, id => MEDIO[id] ?? id, null, COLOR[V.filtro])]);
-  if (vistaGastos === "calendario") return [vistas, calendario(ms)];
-  if (vistaGastos === "ingresos") return [vistas, ...ingresos()];
-  const porDiaDe = {};
+  if (vistaGastos === "ingresos") return [enGastos(), el("div", "chips one-row vistas", botonMes(), botonQuien(render, "chip")), ...ingresos()];
+  const todos = movs(), r0 = resumen(todos, V.y, V.m, ahora()), ms = todos.filter(pasaFiltro), filtrado = filtros.medio || filtros.cat, porDiaDe = {};
   for (const g of ms) (porDiaDe[g.fecha] ||= []).push(g);
-  const dias = Object.entries(porDiaDe).sort((a, b) => b[0].localeCompare(a[0]));
-  const lista = [vistas, tarjetaPendientes(), ...(dias.length ? dias.map(([f, gs]) => el("section", "dia", el("div", "dia-h", el("span", null, ["Hoy", "Ayer"].includes(fechaCorta(f)) ? fechaCorta(f) : fechaLarga(f)), el("span", "num", fmt(gs.reduce((s, g) => s + g.monto, 0)))), el("div", "list", ...gs.sort((a, b) => b.ts - a.ts).map(g => fila(g, { fecha: false })))))
-    : [el("div", "card", el("p", "empty", `No hay gastos en ${mes(V.y, V.m)}. Tocá + para cargar el primero.`))])];
-  return pc.matches ? cols(lista, [calendario(ms), ...porCat()]) : lista; // there is room to see both at once
+  const dias = Object.entries(porDiaDe).sort((a, b) => b[0].localeCompare(a[0])), chips = el("div", "chips one-row vistas", botonMes(), botonQuien(render, "chip"), chipFiltro("medio", "Medio", () => r0.porMedio.map(([id, v]) => [id, MEDIO[id] ?? id, v]), id => MEDIO[id] ?? id), chipFiltro("cat", "Categoría", () => r0.porCat.map(([id, v]) => [id, etiquetaCat(id), v]), etiquetaCat));
+  const lista = [enGastos(), chips, el("div", "total-l", el("span", "sub", ms.length === 1 ? "1 gasto" : `${ms.length} gastos`), el("b", "num", fmt(Math.round(ms.reduce((s, g) => s + g.monto, 0) * 100) / 100))), filtrado ? null : tarjetaPendientes(), ...(dias.length ? dias.map(([f, gs]) => el("section", "dia", el("div", "dia-h", el("span", null, ["Hoy", "Ayer"].includes(fechaCorta(f)) ? fechaCorta(f) : fechaLarga(f)), el("span", "num", fmt(gs.reduce((s, g) => s + g.monto, 0)))), el("div", "list", ...gs.sort((a, b) => b.ts - a.ts).map(g => fila(g, { fecha: false })))))
+    : [el("p", "empty", filtrado ? "Ningún gasto de este mes coincide con el filtro." : `No hay gastos en ${mes(V.y, V.m)}. Tocá + para cargar el primero.`)])];
+  return pc.matches ? cols(lista, [seccion("Calendario"), calendario(ms), seccion("Por categoría", fmt(ms.reduce((s, g) => s + g.monto, 0))), barras(resumen(ms, V.y, V.m, ahora()).porCat, etiquetaCat, id => hojaCategoria(id), COLOR[V.filtro])]) : lista; // there is room to see both at once
 }
 function resultados(q) {
   const res = buscar(gastosVista(), q);
-  if (!res.length) return [el("div", "card", el("p", "empty", `No hay gastos que coincidan con “${q}”.`))];
+  if (!res.length) return [el("p", "empty", `No hay gastos que coincidan con “${q}”.`)];
   const porMes = {}, suma = l => fmt(l.reduce((s, g) => s + montoVista(g), 0));
   for (const g of res) (porMes[g.fecha.slice(0, 7)] ||= []).push(g);
   return [seccion(res.length === 1 ? "1 gasto" : `${res.length} gastos`, suma(res)), ...Object.entries(porMes).map(([k, gs]) => el("section", "dia", el("div", "dia-h", el("span", null, mesAnio(+k.slice(0, 4), k.slice(5) - 1)), el("span", "num", suma(gs))), el("div", "list", ...gs.map(g => fila(g)))))];
@@ -220,7 +242,7 @@ function calendario(ms) {
       abajo.replaceChildren(...(gs.length ? [el("div", "list", ...gs.map(g => fila(g, { fecha: false })))] : []));
     } }, String(d.dia));
   });
-  return el("div", null, el("div", "card", el("div", "cal-sem", { "aria-hidden": "true" }, ..."LMMJVSD".split("").map(d => el("span", null, d))), el("div", "cal", ...Array.from({ length: (new Date(V.y, V.m, 1).getDay() + 6) % 7 }, () => el("span")), ...dias), info), abajo);
+  return el("div", null, el("div", null, el("div", "cal-sem", { "aria-hidden": "true" }, ..."LMMJVSD".split("").map(d => el("span", null, d))), el("div", "cal", ...Array.from({ length: (new Date(V.y, V.m, 1).getDay() + 6) % 7 }, () => el("span")), ...dias), info), abajo);
 }
 
 function hojaCategoria(id, q = quien()) {
@@ -364,17 +386,18 @@ function paginaRevisar() {
 
 /* ---------- Compartido ---------- */
 function paginaCompartido() {
-  const s = saldoHoy(), v = aFavor(s.neto), c = resumenCompartido(S.gastos, V.y, V.m), r = resumen(c.movs, V.y, V.m, ahora()), act = esMesActual(), dif = p => Math.round((c.pago[p] - c.toca[p]) * 100) / 100;
-  const lado = (p, txt) => el("div", "card", el("span", "lbl", av(p, "sm"), txt), el("b", "num", fmt(c.pago[p])), el("em", null, dif(p) ? `${fmt(Math.abs(dif(p)))} de ${dif(p) > 0 ? "más" : "menos"}` : "Justo su parte"));
-  // Only when there is more to it than this month's shared expenses, which the cards above already explain.
+  const s = saldoHoy(), v = aFavor(s.neto), c = resumenCompartido(S.gastos, V.y, V.m), r = resumen(c.movs, V.y, V.m, ahora()), act = esMesActual(), h = hogar(), base = miParte(h.division), puso = [yo(), pareja()].map(p => c.pago[p]), todo = puso[0] + puso[1];
+  // Only when there is more to it than this month's shared expenses, which the bar above already explains.
   const cuenta = [["Compartido de este mes", s.compartido], ["Pagado por el otro", s.ajeno], ["Meses anteriores", s.anterior], ["Pagos de este mes", s.pagado]].filter(([, x]) => x), explicar = cuenta.some(([t]) => t !== "Compartido de este mes"), pagos = [...S.pagos].sort(orden), lista = [...c.movs].sort(orden);
-  return cols([el("section", "card owe ajusta", el("div", "duo", av(pareja()), av(yo())), el("div", "lbl", fraseSaldo(s.neto) + (act ? "" : ", a hoy")), v ? grande(Math.abs(v), v > 0 ? "co" : "", fmt) : null,
-    el("div", "sub", c.total ? (c.toca.a === c.toca.b ? `A cada uno le tocan ${fmt(c.toca.a)} de ${fmt(c.total)}` : `Te tocan ${fmt(c.toca[yo()])} de ${fmt(c.total)}`) + (act ? "" : ` en ${mes(V.y, V.m)}`) : `Sin gastos compartidos en ${mes(V.y, V.m)}`),
-    v ? el("button", "btn", { onclick: saldar }, "Saldar cuentas") : null),
-  el("div", "dos", lado(yo(), "Pagaste vos"), lado(pareja(), `Pagó ${tuPareja()}`)),
-  ...(explicar ? [seccion("De dónde sale la cuenta"), el("div", "list", ...cuenta.map(([t, x]) => el("div", "fila", el("span", "grow", t, el("span", null, aFavor(x) > 0 ? "A tu favor" : `A favor de ${tuPareja()}`)), el("span", "num", `${aFavor(x) > 0 ? "+" : "−"} ${fmt(Math.abs(x))}`))))] : [])], [
-  seccion("En qué se fue", "Presupuesto", () => { aj.elegirPresupuesto("ab"); ir("presupuestos"); }),
-  barras(r.porCat, etiquetaCat, id => hojaCategoria(id, "ab")),
+  return cols([el("section", "ajusta", el("div", "sub titulo-g", v ? fraseSaldo(s.neto) + (act ? "" : ", a hoy") : "Entre ustedes"), v ? grande(Math.abs(v), "", fmt) : el("h2", "fallo", { style: { margin: "4px 0 10px" } }, "Están a mano"),
+    todo ? el("div", "pusieron", el("span", null, av(yo()), "Pusiste ", el("b", "num", pesos(puso[0]))), el("span", null, "Puso ", el("b", "num", pesos(puso[1])), av(pareja()))) : null,
+    todo ? el("div", "bar", { "aria-hidden": "true" }, ...[["yo", puso[0]], ["pa", puso[1]]].filter(([, x]) => x).map(([k, x]) => el("b", null, { style: { background: `var(--${k})`, width: `${x / todo * 100}%` } }))) : null,
+    el("p", "sub", c.total ? (c.toca.a === c.toca.b ? `A cada uno le tocan ${fmt(c.toca.a)} de ${fmt(c.total)}` : `Te tocan ${fmt(c.toca[yo()])} de ${fmt(c.total)}`) + (act ? "." : ` en ${mes(V.y, V.m)}.`) : `Sin gastos compartidos en ${mes(V.y, V.m)}.`),
+    el("div", "actions", { style: { margin: "16px 0 6px" } }, v ? el("button", "btn ancho", { onclick: saldar }, "Saldar") : null, el("button", "btn soft ancho", { onclick: aj.hojaPersonas, "aria-label": "Cambiar cómo se divide" }, h.porIngresos ? "Según ingresos" : base === 50 ? "Mitad y mitad" : `División ${base} / ${100 - base}`))),
+  ...tarjetaMetas(ir), ...seccionCompras()], [
+  ...(explicar ? [seccion("De dónde sale la cuenta"), el("div", "list", ...cuenta.map(([t, x]) => el("div", "fila", el("span", "grow", t, el("span", null, aFavor(x) > 0 ? "A tu favor" : `A favor de ${tuPareja()}`)), el("span", "num", `${aFavor(x) > 0 ? "+" : "−"} ${fmt(Math.abs(x))}`))))] : []),
+  seccion("En qué se fue", "Límites", () => { aj.elegirPresupuesto("ab"); ir("presupuestos"); }),
+  barras(r.porCat, etiquetaCat, id => hojaCategoria(id, "ab"), "var(--yo)"),
   ...(lista.length ? [seccion("Gastos compartidos", fmt(c.total)), masDe(lista, 8, g => fila(g, { detalle: true }), "compartidos")] : []),
   ...(pagos.length ? [seccion("Cómo fueron saldando"), masDe(pagos, 5, p => el("button", "fila", { onclick: () => hojaPago(p) }, av(p.de), el("span", "grow", quienLePago(p), el("span", null, fechaCorta(p.fecha))), el("span", "num", fmt(p.monto)), icono("chev")), "pagos")] : []),
   nube.conSesion() ? el("p", "sub", { style: { textAlign: "center", margin: "14px" } }, aj.estadoNube()) : null]);
@@ -441,15 +464,10 @@ function columna(x, w, top, bottom, redonda) {
   const r = redonda ? Math.min(4, w / 2, bottom - top) : 0;
   return `M${x},${bottom}V${top + r}Q${x},${top} ${x + r},${top}H${x + w - r}Q${x + w},${top} ${x + w},${top + r}V${bottom}Z`;
 }
-// Width of one column of the page: the chart is drawn to measure.
-function anchoColumna() {
-  const w = $("pagina").clientWidth || Math.min(560, innerWidth);
-  return innerWidth < 560 ? innerWidth : (pc.matches ? (w - 20) / 2 : w);
-}
 let ocultarTip = () => {};
 document.addEventListener("pointerdown", e => { if (!e.target.closest?.(".chart")) ocultarTip(); });
 function grafico(serie, limite) {
-  const box = el("div", "chart"), W = Math.max(270, anchoColumna() - (innerWidth < 560 ? 56 : 20)), H = 228, pad = { l: 44, r: 6, t: 26, b: 24 };
+  const box = el("div", "chart"), W = Math.max(260, anchoColumna()), H = 228, pad = { l: 44, r: 6, t: 26, b: 24 };
   const { max, ticks } = escalaY(Math.max(...serie.map(s => s.total), limite || 0)), ph = H - pad.t - pad.b, yOf = v => pad.t + ph - v / max * ph, banda = (W - pad.l - pad.r) / serie.length, bw = Math.min(24, banda * .62), base = yOf(0);
   const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "group", "aria-label": `Gastos de los últimos ${serie.length} meses` }), tip = el("div", "tip", { hidden: true, role: "status" });
   const texto = (x, y, t, c = "", ancla = "middle") => svg("text", { x, y, "text-anchor": ancla, class: c }, t);
@@ -484,38 +502,51 @@ function grafico(serie, limite) {
   return box;
 }
 
+// Every category against the month before: up to today's day while the month is running, so it compares like with like.
+function porCategoria(gs, r, prev) {
+  const hasta = esMesActual() ? ahora().getDate() : 31, antes = {}, max = Math.max(1, ...r.porCat.map(([, v]) => v)), nom = mes(prev.getFullYear(), prev.getMonth());
+  for (const g of movimientosDelMes(gs, prev.getFullYear(), prev.getMonth())) if (+g.fecha.slice(8) <= hasta) antes[g.cat] = (antes[g.cat] ?? 0) + g.monto;
+  const mas = Object.entries(antes).filter(([id]) => !r.porCat.some(([c]) => c === id)).sort((a, b) => b[1] - a[1]);
+  const delta = (v, a) => { if (!a) return ["nuevo", ""]; const p = Math.round((v - a) / a * 100); return p === 0 ? ["igual", ""] : Math.abs(p) > 199 ? [p > 0 ? `×${Math.round(v / a)}` : "", "sube"] : [`${p > 0 ? "+" : "−"}${Math.abs(p)} %`, p >= 15 ? "sube" : ""]; };
+  const renglon = (id, v) => { const a = antes[id] ?? 0, [txt, c] = delta(v, a); return el("button", "cat", { onclick: () => hojaCategoria(id) }, el("div", "cab", ic(id).firstChild, el("span", "grow", etiquetaCat(id)), el("span", "num", fmt(Math.round(v * 100) / 100)), el("span", `delta-p ${c}`, { title: `${pesos(a)} en ${nom}` }, txt)), el("div", "track", el("b", c, { style: { width: `${v ? Math.max(2, v / max * 100) : 0}%` } }))); };
+  return [seccion("Por categoría", null), el("p", "sub", `Contra ${nom}${esMesActual() ? " a esta altura" : ""}`), el("div", "list", { style: { "--c": "var(--yo)" } }, ...(r.porCat.length || mas.length ? [...r.porCat.map(([id, v]) => renglon(id, v)), ...mas.map(([id]) => renglon(id, 0))] : [el("p", "empty", "Sin gastos todavía.")]))];
+}
 function paginaMeses() {
-  const gs = gastosVista(), q = quien(), con = ajuste && ipc, adj = (v, y, m) => con ? aPesosDe(v, y, m, ipc) : v, limite = q === "todos" ? null : limitesDe(S.presupuestos, q).total;
+  const gs = gastosVista(), q = quien(), con = ajuste && ipc, adj = (v, y, m) => con ? aPesosDe(v, y, m, ipc) : v, limite = q === "todos" ? null : limitesDe(S.presupuestos, q).total, ms = movs(), r = resumen(ms, V.y, V.m, ahora());
   const serie = serieMensual(gs, V.y, V.m, rango).map(s => ({ ...s, total: adj(s.total, s.y, s.m), hormiga: adj(s.hormiga, s.y, s.m) })), desde = serie.findIndex(s => s.total > 0), llenos = desde < 0 ? [] : serie.slice(desde), top = llenos.reduce((a, s) => !a || s.total > a.total ? s : a, null);
-  const chips = el("div", "chips vistas", { role: "radiogroup", "aria-label": "Cuántos meses ver" });
+  const chips = el("div", "chips vistas", { role: "radiogroup", "aria-label": "Cuántos meses ver", style: { margin: "10px 0" } });
   opciones(chips, [[6, "6 meses"], [12, "12 meses"]], rango, n => { rango = n; guardarPref("gastos.rango", String(n)); render(); });
-  const prev = new Date(V.y, V.m - 1, 1), py = prev.getFullYear(), pm = prev.getMonth();
-  const filas = compararCategorias(gs, V.y, V.m).map(r => { const actual = adj(r.actual, V.y, V.m), anterior = adj(r.anterior, py, pm); return { ...r, actual, anterior, delta: Math.round((actual - anterior) * 100) / 100 }; });
+  const prev = new Date(V.y, V.m - 1, 1), act = esMesActual(), va = variacionMes(gs, V.y, V.m, ahora()), nomP = mes(prev.getFullYear(), prev.getMonth());
   const [uy, um] = ipc ? ipc.ultimo.split("-").map(Number) : [], sw = el("input", null, { type: "checkbox", role: "switch", checked: ajuste, onchange: () => { ajuste = sw.checked; guardarPref("gastos.ajuste", ajuste ? "1" : "0"); render(); if (ajuste) cargarIPC(); } });
-  const th = (t, scope = "col") => el("th", null, { scope }, t), cuotas = cuotasPendientes(gs, ahora());
-  return cols([chips,
+  const th = (t, scope = "col") => el("th", null, { scope }, t), cuotas = cuotasPendientes(gs, ahora()), antes = acumulado(movimientosDelMes(gs, prev.getFullYear(), prev.getMonth()), prev.getFullYear(), prev.getMonth()), aca = acumulado(ms, V.y, V.m, act ? ahora().getDate() : 31);
+  return cols([enGastos(), el("div", "chips one-row vistas", botonMes(), botonQuien(render, "chip")),
+    el("section", "ajusta", el("div", "sub titulo-g", `Gastado en ${mes(V.y, V.m)}`), grande(r.total), va ? el("p", "frase", el("b", null, va.pct === 0 ? "Lo mismo" : `${Math.abs(va.pct)} % ${va.pct < 0 ? "menos" : "más"}`), el("span", "sub", { style: { fontSize: "15px" } }, ` que en ${nomP}${va.actual ? " a esta altura" : ""}`)) : el("p", "sub", "Sin gastos el mes anterior para comparar.")),
+    r.total || antes.at(-1) ? lineaContra(aca, antes, [cap(mes(V.y, V.m)), cap(nomP)]) : null,
+    ...porCategoria(gs, r, prev),
+    ...(r.porMedio.length ? [seccion("Por medio de pago"), barras(r.porMedio, id => MEDIO[id] ?? id, null, "var(--yo)")] : [])], [
+    ...comoViene(ms, r), ...seccionHallazgos(),
     el("button", "card line", { onclick: () => ir("resumen") }, el("span", "ic auto", icono("duo")), el("span", "grow", el("b", null, `${cap(mes(V.y, V.m))} de a dos`), el("span", null, "Cuánto, quién puso más y qué cambió")), icono("chev")),
-    el("div", "dos", el("div", "card", el("span", "lbl", "Promedio por mes"), el("b", "num", llenos.length ? pesos(llenos.reduce((a, s) => a + s.total, 0) / llenos.length) : "—"), el("em", null, llenos.length === 1 ? "en 1 mes" : llenos.length ? `en ${llenos.length} meses` : "Sin gastos")), el("div", "card", el("span", "lbl", "Mes más alto"), el("b", "num", top ? pesos(top.total) : "—"), el("em", null, top ? mesAnio(top.y, top.m) : ""))),
-    el("section", "card", el("h2", "lbl", "Gastos por mes"), el("div", "legend", el("span", null, el("i", "key k-hormiga"), "Hormiga"), el("span", null, el("i", "key k-resto"), "Resto"), limite && el("span", null, el("i", "key k-limit"), `Límite ${fmt(limite)}`)), grafico(serie, limite),
+    ...(pc.matches ? [] : [seccion("Día por día"), calendario(ms)]),
+    seccion("Mes a mes"), chips,
+    el("p", "sub", llenos.length ? `En promedio ${pesos(llenos.reduce((a, s) => a + s.total, 0) / llenos.length)} por mes. El más alto fue ${mesAnio(top.y, top.m).toLowerCase()}, con ${pesos(top.total)}.` : "Sin gastos en estos meses."),
+    el("section", null, { style: { margin: "14px 0" } }, el("div", "legend", el("span", null, el("i", "key k-hormiga"), "Hormiga"), el("span", null, el("i", "key k-resto"), "Resto"), limite && el("span", null, el("i", "key k-limit"), `Límite ${fmt(limite)}`)), grafico(serie, limite),
       el("details", null, el("summary", null, "Ver como tabla"), el("div", "tabla", el("table", null, el("thead", null, el("tr", null, th("Mes"), th("Total"), th("Hormiga"))), el("tbody", null, ...[...serie].reverse().map(s => el("tr", null, th(mesAnio(s.y, s.m), "row"), el("td", "num", fmt(s.total)), el("td", "num", fmt(s.hormiga)))))))),
-      el("label", "switch", "Ajustar por inflación", sw), ajuste ? el("p", "sub", ipc ? `En pesos de ${mesAnio(uy, um - 1).toLowerCase()}, el último mes que publicó el INDEC. Los siguientes van sin ajustar. Fuente: INDEC, vía ArgentinaDatos.` : "Bajando los datos de inflación…") : null)], [
-    seccion("Contra el mes anterior"),
-    el("div", "card tabla", filas.length ? el("table", null, el("thead", null, el("tr", null, th("Categoría"), th(cap(mesCorto(V.y, V.m))), th(cap(mesCorto(py, pm))))), el("tbody", null, ...filas.map(r => el("tr", null, th(etiquetaCat(r.cat), "row"), el("td", "num", pesos(r.actual), el("span", "delta", r.delta > 0 ? `▲ ${pesos(r.delta)}` : r.delta < 0 ? `▼ ${pesos(-r.delta)}` : "= igual")), el("td", "num", pesos(r.anterior)))))) : el("p", "empty", "Sin gastos en estos dos meses.")),
-    ...(cuotas.length ? [seccion("Cuotas que vienen", fmt(cuotas.reduce((s, c) => s + c.total, 0))), el("div", "list", ...cuotas.slice(0, 8).map(c => el("button", "fila", { onclick: () => { vistaGastos = "lista"; V.y = c.y; V.m = c.m; ir("gastos"); } }, el("span", "grow", mesAnio(c.y, c.m), el("span", null, c.compras === 1 ? "1 compra" : `${c.compras} compras`)), el("span", "num", fmt(c.total)), icono("chev"))), cuotas.length > 8 && el("p", "empty", `Y ${cuotas.length - 8} meses más, hasta ${mesAnio(cuotas.at(-1).y, cuotas.at(-1).m).toLowerCase()}.`))] : [])]);
+      el("label", "switch", "Ajustar por inflación", sw), ajuste ? el("p", "sub", ipc ? `En pesos de ${mesAnio(uy, um - 1).toLowerCase()}, el último mes que publicó el INDEC. Los siguientes van sin ajustar. Fuente: INDEC, vía ArgentinaDatos.` : "Bajando los datos de inflación…") : null),
+    ...(cuotas.length ? [seccion("Cuotas que vienen", fmt(cuotas.reduce((s, c) => s + c.total, 0))), el("div", "list", ...cuotas.slice(0, 8).map(c => el("button", "fila", { onclick: () => { vistaGastos = "lista"; V.y = c.y; V.m = c.m; ir("gastos"); } }, el("span", "grow", mesAnio(c.y, c.m), el("span", null, c.compras === 1 ? "1 compra" : `${c.compras} compras`)), el("span", "num", fmt(c.total)), icono("chev"))), cuotas.length > 8 && el("p", "empty", `Y ${cuotas.length === 9 ? "1 mes" : `${cuotas.length - 8} meses`} más, hasta ${mesAnio(cuotas.at(-1).y, cuotas.at(-1).m).toLowerCase()}.`))] : [])]);
 }
 
 /* ---------- render ---------- */
-const PAGINAS = { inicio: paginaInicio, gastos: paginaGastos, revisar: paginaRevisar, compartido: paginaCompartido, meses: paginaMeses, presupuestos: aj.paginaPresupuestos, fijos: aj.paginaFijos, metas: paginaMetas, ajustes: aj.paginaAjustes, fuentes: aj.paginaFuentes,
-  tarjetas: paginaTarjetas, viajes: paginaViajes, resumen: () => paginaResumen(cols, saldar) };
+// A page under Plan: its tabs go on top, in the first column if there are two.
+const conSolapas = f => () => { const n = f().filter(Boolean); if (n[0]?.classList?.contains("col")) { n[0].prepend(enPlan()); return n; } return [enPlan(), ...n]; };
+const PAGINAS = { inicio: paginaInicio, gastos: paginaGastos, revisar: paginaRevisar, compartido: paginaCompartido, meses: paginaMeses, fijos: aj.paginaFijos, ajustes: aj.paginaAjustes, fuentes: aj.paginaFuentes, viajes: paginaViajes, resumen: () => paginaResumen(cols, saldar),
+  plan: conSolapas(() => cols(...agenda(ir, render))), presupuestos: conSolapas(aj.paginaPresupuestos), metas: conSolapas(paginaMetas), tarjetas: conSolapas(paginaTarjetas), comprar: () => cols(...paginaComprar(ir)), cuentas: paginaCuentas };
 function render() {
   cabecera();
   const [tab] = RUTAS[ruta], n = pendientesMios().length;
   for (const b of document.querySelectorAll("[data-go]")) b.setAttribute("aria-current", String(b.dataset.go === tab));
   $("punto").hidden = !n;
   $("punto").replaceChildren(String(n), el("span", "vh", " para revisar"));
-  $("filtroBox").hidden = !["inicio", "gastos", "meses"].includes(ruta);
-  $("filtroBox").replaceChildren(filtro(render));
-  $("buscarBox").hidden = ruta !== "gastos";
+  $("buscarBox").hidden = ruta !== "gastos" || !buscando;
   const nodos = PAGINAS[ruta]().filter(Boolean);
   $("pagina").replaceChildren(...nodos);
   $("pagina").classList.toggle("dos-col", nodos[0]?.classList?.contains("col") ?? false);
@@ -627,7 +658,7 @@ document.addEventListener("visibilitychange", () => {
   bloqueo.cuandoAbra(ponerseAlDia);
 });
 let ajusteAncho = 0;
-addEventListener("resize", () => { clearTimeout(ajusteAncho); ajusteAncho = setTimeout(() => { if (ruta === "meses") render(); }, 150); });
+addEventListener("resize", () => { clearTimeout(ajusteAncho); ajusteAncho = setTimeout(() => { if (["meses", "inicio"].includes(ruta)) render(); }, 150); });
 if (ajuste) cargarIPC();
 
 if (demo) {
@@ -652,6 +683,8 @@ if (demo) {
     $("form").classList.remove("tecleando");
   } else if (o.panel === "saldar") saldar();
   else if (o.panel === "personas") aj.hojaPersonas();
+  else if (o.panel === "traspaso") hojaTraspaso();
+  else if (o.panel === "cuenta") hojaCuentaDe("cuenta|1");
   else if (o.panel === "meta") $("pagina").querySelector(".metas-g .line")?.click();
   else if (o.panel === "tarjeta") hojaTarjeta(S.tarjetas[0].id);
   else if (o.panel === "viaje") hojaViaje(S.viajes[0].id);

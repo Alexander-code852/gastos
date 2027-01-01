@@ -1,5 +1,6 @@
 // Settings, sources, rules, budgets, fixed expenses, backup: everything reached from inside the four main screens.
 import { CATS, CAT, MEDIOS, MEDIO, leerCategorias, parseMonto, leerBackup, aCSV, completar, migrarPresupuestos, limitesDe, leerEnlaceAtajo, fijoActivo, ponerLimite, leerAlias, leerPersona, ultimoMesInicial, movimientosDelMes, vista, resumen, leerHogar } from "./logic.js";
+import { cuentas } from "./plata.js";
 import { leerMovimientos } from "./avisos.js";
 import { nuevoPendiente, pendientesDeResumen, nuevaRegla } from "./bandeja.js";
 import { S, ahora, hogar, persona, cobros, guardar, pref, guardarPref, demo } from "./almacen.js";
@@ -27,7 +28,8 @@ export function paginaAjustes() {
     el("div", "list", filaBtn("nube", "Compartir con tu pareja", estadoNube(), hojaNube), filaBtn("campana", "Avisos en este teléfono", "Cuando tu pareja carga algo o llega un gasto", hojaAvisos)),
     seccion("Organizar"),
     el("div", "list",
-      filaBtn("meta", "Presupuestos", limites === 1 ? "1 límite" : limites ? `${limites} límites` : "Cuánto querés gastar como máximo", () => ir("presupuestos")),
+      filaBtn("banco", "Cuentas", cuentas(S).length ? `${cuentas(S).length === 1 ? "1 cuenta" : `${cuentas(S).length} cuentas`}` : "Cuánta plata hay, y cuánta queda libre", () => ir("cuentas")),
+      filaBtn("meta", "Límites", limites === 1 ? "1 límite" : limites ? `${limites} límites` : "Cuánto querés gastar como máximo", () => ir("presupuestos")),
       filaBtn("bandera", "Metas en común", nMetas === 1 ? "1 meta" : nMetas ? `${nMetas} metas` : "Ahorrar juntos para algo", () => ir("metas")),
       filaBtn("cal", "Gastos fijos", activos.length ? `${activos.length === 1 ? "1 activo" : `${activos.length} activos`} · ${fmt(activos.reduce((s, f) => s + f.monto, 0))} por mes` : "Los que se debitan solos y los que hay que pagar", () => ir("fijos")),
       filaBtn("card", "Tarjetas de crédito", S.tarjetas.length === 1 ? "1 tarjeta" : S.tarjetas.length ? `${S.tarjetas.length} tarjetas` : "Cuánto viene en cada resumen", () => ir("tarjetas")),
@@ -103,7 +105,7 @@ export function paginaPresupuestos() {
   deQuien ??= yo();
   if (!["ab", yo(), pareja()].includes(deQuien)) deQuien = yo();
   const p = limitesDe(S.presupuestos, deQuien), r = resumen(movimientosDelMes(vista(S.gastos, deQuien), V.y, V.m), V.y, V.m, ahora()), porCat = Object.fromEntries(r.porCat);
-  const caja = el("div", "seg", { role: "radiogroup", "aria-label": "De quién es el presupuesto", style: { margin: "4px 0 14px" } });
+  const caja = el("div", "seg", { role: "radiogroup", "aria-label": "De quién es el presupuesto", style: { margin: "0 0 14px" } });
   opciones(caja, [[yo(), "Lo mío"], ["ab", "Compartido"], [pareja(), nombrePareja()]], deQuien, x => { deQuien = x; render(); }, "");
   const filaLimite = (clave, titulo, gastado, limite) => el("button", "fila", { onclick: () => hojaLimite(clave, titulo, limite) }, clave === "total" ? el("span", "ic", icono("meta")) : clave === "hormiga" ? el("span", "ic", icono("cafe")) : ic(clave),
     el("span", "grow", titulo, limite ? medida(estadoDe(gastado, limite), clave === "total") : el("span", null, gastado ? `Gastado: ${fmt(gastado)}. Sin límite` : "Sin límite")), icono("chev"));
@@ -134,7 +136,7 @@ export function paginaFijos() {
   const lista = [...S.fijos].sort((a, b) => fijoActivo(b) - fijoActivo(a) || a.dia - b.dia);
   return [
     el("div", "card ajusta", el("div", "lbl", "Fijos por mes, entre los dos"), grande(suma(activos)), pausados.length ? el("div", "sub", `${pausados.length === 1 ? "1 pausado" : `${pausados.length} pausados`}: ${fmt(suma(pausados))} que no se suman`) : null),
-    el("div", "list", ...(lista.length ? lista.map(f => el("button", "fila", { onclick: () => hojaFijo(f) }, ic(f.cat), el("span", "grow", f.nombre, el("span", null, `Día ${f.dia} · ${f.pago === yo() ? "pagás vos" : `paga ${nombre(f.pago)}`}${f.aPagar || f.aMano ? " a mano" : ""}${fijoActivo(f) ? "" : " · pausado"}`)), el("span", "am", { style: { textAlign: "right" } }, el("b", "num", { style: { display: "block" } }, fmt(f.monto)), etiqueta(f.de))))
+    el("div", "list", ...(lista.length ? lista.map(f => el("button", "fila", { onclick: () => hojaFijo(f) }, ic(f.cat), el("span", "grow", f.nombre, el("span", null, `Día ${f.dia} · ${f.pago === yo() ? "pagás vos" : `paga ${nombre(f.pago)}`}${f.aPagar || f.aMano ? " a mano" : ""}${fijoActivo(f) ? "" : " · pausado"}`)), el("span", "am", { style: { textAlign: "right" } }, el("b", "num", { style: { display: "block", fontWeight: 600 } }, fmt(f.monto)), etiqueta(f.de))))
       : [el("p", "empty", "Todavía no hay gastos fijos. Agregá el alquiler, los servicios o las suscripciones: los que se debitan se anotan solos, y los que pagan a mano aparecen en Inicio antes de vencer.")])),
     boton("Agregar un gasto fijo", () => hojaFijo())];
 }
@@ -142,10 +144,10 @@ function pasar({ aPagar, aMano, ...x }, h, d) {
   if (x.activo || aPagar) return { ...x, activo: false, ...(aPagar ? { aMano: true } : {}) };
   return { ...x, activo: !aMano, ...(aMano ? { aPagar: true } : {}), ultimoMes: ultimoMesInicial(h, d > h.getDate()) };
 }
-function hojaFijo(f) {
-  const n = { cat: "servicios", medio: "debito", de: yo(), pago: yo(), parte: hogar().division, porIngresos: !!hogar().porIngresos, ...(f ? { ...f, porIngresos: !!f.porIngresos } : {}) };
+export function hojaFijo(f, sugerido) {
+  const n = { cat: "servicios", medio: "debito", de: yo(), pago: yo(), parte: hogar().division, porIngresos: !!hogar().porIngresos, ...(sugerido ? { cat: sugerido.cat, medio: sugerido.medio, de: sugerido.de, pago: sugerido.pago, parte: sugerido.parte ?? hogar().division, porIngresos: false } : {}), ...(f ? { ...f, porIngresos: !!f.porIngresos } : {}) };
   hoja(f ? `Editar ${f.nombre}` : "Nuevo gasto fijo", () => {
-    const nom = entrada({ value: f?.nombre ?? "", maxLength: 40, placeholder: "Alquiler, Netflix, luz…" }), monto = entrada({ value: f ? inputFmt(f.monto) : "", inputMode: "decimal", placeholder: "0" }), dia = entrada({ value: f?.dia ?? "", type: "number", inputMode: "numeric", min: 1, max: 31, placeholder: "1 a 31" });
+    const nom = entrada({ value: f?.nombre ?? sugerido?.nombre ?? "", maxLength: 40, placeholder: "Alquiler, Netflix, luz…" }), monto = entrada({ value: f ? inputFmt(f.monto) : sugerido ? inputFmt(sugerido.monto) : "", inputMode: "decimal", placeholder: "0" }), dia = entrada({ value: f?.dia ?? sugerido?.dia ?? "", type: "number", inputMode: "numeric", min: 1, max: 31, placeholder: "1 a 31" });
     const cat = el("select", "inp", ...[...CATS.map(([id, l]) => [id, l]), ...(f && !CATS.some(([id]) => id === f.cat) ? [[f.cat, etiquetaCat(f.cat)]] : [])].map(([id, l]) => el("option", null, { value: id }, l)));
     const medio = el("select", "inp", ...MEDIOS.map(([id, l]) => el("option", null, { value: id }, l)));
     cat.value = n.cat; medio.value = n.medio;
@@ -153,7 +155,7 @@ function hojaFijo(f) {
     let aPagar = eraAMano;
     const comoAyuda = el("p", "sub"), verComo = () => { comoAyuda.textContent = aPagar ? "Aparece en Inicio cuando está por vencer, y se anota recién cuando lo marcan como pagado." : "Se anota solo ese día, todos los meses."; }, como = grupo("¿Cómo se paga?", () => [[false, "Se debita solo"], [true, "Lo pagamos a mano"]], () => aPagar, v => { aPagar = v; verComo(); });
     verComo();
-    const este = el("input", null, { type: "checkbox", checked: true }), err = el("p", "error", { role: "alert" });
+    const este = el("input", null, { type: "checkbox", checked: !sugerido?.esteMes }), err = el("p", "error", { role: "alert" });
     const base = [...new Set([50, 60, miParte(hogar().division), miParte(n.parte ?? 50)])], divide = grupo("¿Cómo se divide?", () => [...base.map(v => [v, v === 50 ? "Mitad y mitad" : `Vos ${v} %`]), ["ingresos", "Según ingresos"]], () => n.porIngresos ? "ingresos" : miParte(n.parte ?? 50), v => { n.porIngresos = v === "ingresos"; if (!n.porIngresos) n.parte = miParte(v); });
     const ver = () => { divide.hidden = n.de !== "ab"; };
     ver();
@@ -459,6 +461,7 @@ async function restaurar(file) {
     const vacia = !S.gastos.length && !S.ingresos.length && !S.pagos.length && !nube.conectada(), persona = p && vacia ? p.yo : yo();
     const ver = l => l.filter(x => { const no = x.privado && x.de !== persona; if (no) ajenos++; return !no; });
     r.gastos = ver(r.gastos); if (r.ingresos) r.ingresos = ver(r.ingresos);
+    if (p) p.ajustes = ver(p.ajustes);
     const mio = g => completar(g, persona), c = { gastos: sumar("gastos", r.gastos, mio) };
     if (r.fijos) c.fijos = sumar("fijos", r.fijos, mio);
     if (r.ingresos) c.ingresos = sumar("ingresos", r.ingresos, x => ({ ...x, de: x.de ?? persona }));
